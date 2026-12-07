@@ -1,0 +1,11 @@
+{
+  "name": "aula",
+  "private": true,
+  "version": "0.0.0",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "lint": "echo \"lint: da configurare nel laboratorio\"",
+    "typecheck": "echo \"typecheck: da configurare nel laboratorio\"",
+    "test": "node --test"
+  }
+}
