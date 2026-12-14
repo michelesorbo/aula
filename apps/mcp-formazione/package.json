@@ -1,0 +1,15 @@
+{
+  "name": "mcp-formazione",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Server MCP \"formazione\" di Aula: strumenti in sola lettura sui dati demo.",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.5.0",
+    "tsx": "^4.23.15",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "@aula/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Logica di dominio di Aula, senza dipendenze dal framework.",
+  "type": "module",
+  "dependencies": {
+    "fast-xml-parser": "5.12.1",
+    "yauzl": "3.4.0"
+  }
+}

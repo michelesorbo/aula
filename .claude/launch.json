@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "aula-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "port": 3000,
+      "env": { "NEXT_TELEMETRY_DISABLED": "1", "BBB_SECRET": "solo-demo-locale" }
+    }
+  ]
+}

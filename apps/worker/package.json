@@ -1,0 +1,14 @@
+{
+  "name": "@aula/worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Job in background di Aula (coda pg-boss su PostgreSQL).",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.ts",
+    "accoda": "node src/accoda.ts"
+  },
+  "dependencies": {
+    "pg-boss": "12.42.0"
+  }
+}

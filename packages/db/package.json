@@ -1,0 +1,11 @@
+{
+  "name": "@aula/db",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Schema PostgreSQL, migrazioni, dati demo e client del database di Aula.",
+  "type": "module",
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "pg": "8.23.1"
+  }
+}

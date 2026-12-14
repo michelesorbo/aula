@@ -2,3 +2,13 @@ node_modules/
 .env
 .env.local
 .claude/settings.local.json
+
+# Build e file generati
+.next/
+next-env.d.ts
+*.tsbuildinfo
+
+# Dati locali (pacchetti SCORM importati, database di prova)
+.aula/
+
+.DS_Store

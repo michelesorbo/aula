@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "formazione": {
+      "command": "npx",
+      "args": ["--no", "tsx", "apps/mcp-formazione/src/index.ts"]
+    }
+  }
+}

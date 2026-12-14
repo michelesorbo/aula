@@ -2,10 +2,33 @@
   "name": "aula",
   "private": true,
   "version": "0.0.0",
+  "type": "module",
   "workspaces": ["apps/*", "packages/*"],
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
-    "lint": "echo \"lint: da configurare nel laboratorio\"",
-    "typecheck": "echo \"typecheck: da configurare nel laboratorio\"",
-    "test": "node --test"
+    "dev": "npm run dev -w @aula/web",
+    "build": "npm run build -w @aula/web",
+    "start": "npm run start -w @aula/web",
+    "worker": "npm run start -w @aula/worker",
+    "mcp": "npm run start -w mcp-formazione",
+    "db:prepara": "node packages/db/src/prepara.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json && tsc -p apps/web/tsconfig.json",
+    "test": "node --test \"packages/*/test/**/*.test.ts\" \"apps/*/test/**/*.test.ts\" \".claude/hooks/*.test.mjs\""
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@next/eslint-plugin-next": "16.5.1",
+    "@types/node": "22.20.8",
+    "@types/pg": "8.23.1",
+    "@types/yauzl": "3.4.0",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "fflate": "0.8.4",
+    "globals": "17.15.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0"
   }
 }

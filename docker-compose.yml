@@ -1,0 +1,27 @@
+# PostgreSQL locale per il worker (pg-boss) e per provare l'app fuori dalla
+# modalità demo. Raggiungibile solo da questa macchina (127.0.0.1).
+# La password vale solo qui: non è un segreto e non va riusata altrove.
+#
+#   docker compose up -d
+#   DATABASE_URL=postgres://aula:aula-solo-locale@127.0.0.1:5435/aula npm run db:prepara
+#   docker compose down        (aggiungere -v per cancellare anche i dati)
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: aula-postgres
+    environment:
+      POSTGRES_DB: aula
+      POSTGRES_USER: aula
+      POSTGRES_PASSWORD: aula-solo-locale
+    ports:
+      - "127.0.0.1:5435:5432"
+    volumes:
+      - aula-dati:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aula -d aula"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  aula-dati:

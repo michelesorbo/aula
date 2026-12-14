@@ -1,0 +1,42 @@
+# CI di Aula: lint, controllo dei tipi, test e build su ogni push e pull request.
+# Sicurezza della pipeline (Lezione 1):
+# - permessi minimi: il token del workflow può solo leggere il repository;
+# - Actions fissate allo SHA del commit (il tag tra commenti è solo promemoria):
+#   un tag si può spostare, uno SHA no;
+# - npm ci rispetta .npmrc (ignore-scripts): nessuno script di installazione;
+# - nessun segreto: i test usano il database demo in memoria.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verifica:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"

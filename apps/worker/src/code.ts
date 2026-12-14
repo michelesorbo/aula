@@ -1,0 +1,27 @@
+// Code dei job e loro pianificazione. Un nome per coda, uguale al file del job.
+import type { Db } from "../../../packages/db/src/client.ts";
+import { chiudiSessioneLive, type DatiChiusura } from "./jobs/chiudi-sessione-live.ts";
+import { generaReportFrequenzaJob, type DatiReport } from "./jobs/genera-report-frequenza.ts";
+import { importaPacchettoScorm, type DatiImportazione } from "./jobs/importa-pacchetto-scorm.ts";
+import { sollecitaInattivi, type DatiSolleciti } from "./jobs/sollecita-inattivi.ts";
+
+type Job<D> = {
+  esegui: (dati: D, db: Db) => Promise<unknown>;
+  /** Cron (5 campi, ora italiana). Assente: solo su richiesta. */
+  pianificazione?: string;
+  tentativi: number;
+};
+
+export const JOB = {
+  "importa-pacchetto-scorm": { esegui: importaPacchettoScorm, tentativi: 0 } satisfies Job<DatiImportazione>,
+  "chiudi-sessione-live": { esegui: chiudiSessioneLive, pianificazione: "*/15 * * * *", tentativi: 2 } satisfies Job<DatiChiusura>,
+  "genera-report-frequenza": { esegui: generaReportFrequenzaJob, pianificazione: "30 1 * * *", tentativi: 2 } satisfies Job<DatiReport>,
+  "sollecita-inattivi": { esegui: sollecitaInattivi, pianificazione: "0 9 * * 1-5", tentativi: 1 } satisfies Job<DatiSolleciti>,
+};
+
+export type NomeJob = keyof typeof JOB;
+
+export function nomeJob(valore: string | undefined): NomeJob {
+  if (valore && Object.hasOwn(JOB, valore)) return valore as NomeJob;
+  throw new Error(`Job sconosciuto: ${valore ?? "(nessuno)"}. Job disponibili: ${Object.keys(JOB).join(", ")}`);
+}

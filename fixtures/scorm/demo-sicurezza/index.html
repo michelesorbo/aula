@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <title>Password e autenticazione</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 1.5rem auto; padding: 0 1rem; line-height: 1.5; color: #1f2933; }
+    fieldset { border: 1px solid #cbd2d9; border-radius: .5rem; margin: 1rem 0; padding: .75rem 1rem; }
+    button { font: inherit; padding: .5rem 1rem; border-radius: .4rem; border: 0; background: #1d4ed8; color: #fff; cursor: pointer; }
+    #esito { font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>Password e autenticazione</h1>
+  <p>Contenuto dimostrativo di Aula (SCORM 1.2). Leggi e rispondi alle domande: il risultato viene inviato alla piattaforma.</p>
+  <h2>In breve</h2>
+  <ul>
+    <li>Usa una password diversa per ogni servizio, conservata in un gestore di password.</li>
+    <li>Attiva l'autenticazione a più fattori dove possibile.</li>
+    <li>Nessun servizio serio ti chiede la password per email o telefono.</li>
+  </ul>
+
+  <form id="quiz">
+    <fieldset>
+      <legend>1. Dove conviene conservare le password?</legend>
+      <label><input type="radio" name="d1" value="0"> In un file di testo sul desktop</label><br>
+      <label><input type="radio" name="d1" value="1"> In un gestore di password</label><br>
+      <label><input type="radio" name="d1" value="0"> Su un post-it vicino al monitor</label>
+    </fieldset>
+    <fieldset>
+      <legend>2. Un'email della "banca" chiede la password per "verificare l'account". Cosa fai?</legend>
+      <label><input type="radio" name="d2" value="0"> Rispondo con la password</label><br>
+      <label><input type="radio" name="d2" value="1"> Non rispondo e la segnalo</label>
+    </fieldset>
+    <button type="submit">Invia le risposte</button>
+  </form>
+  <p id="esito" role="status"></p>
+
+  <script>
+    // Ricerca dell'API SCORM 1.2 nelle finestre superiori, come da specifica.
+    function trovaApi(finestra) {
+      for (var i = 0; i < 10 && finestra; i++) {
+        if (finestra.API) return finestra.API;
+        if (finestra.parent === finestra) break;
+        finestra = finestra.parent;
+      }
+      return null;
+    }
+    var api = trovaApi(window.parent) || trovaApi(window.opener);
+    var esito = document.getElementById("esito");
+    if (api) {
+      api.LMSInitialize("");
+      if (api.LMSGetValue("cmi.core.lesson_status") === "not attempted") {
+        api.LMSSetValue("cmi.core.lesson_status", "incomplete");
+        api.LMSCommit("");
+      }
+    } else {
+      esito.textContent = "API SCORM non trovata: il contenuto funziona solo dentro Aula.";
+    }
+    var inizio = Date.now();
+
+    document.getElementById("quiz").addEventListener("submit", function (evento) {
+      evento.preventDefault();
+      var dati = new FormData(evento.target);
+      var punti = Number(dati.get("d1") || 0) + Number(dati.get("d2") || 0);
+      var punteggio = punti * 50;
+      if (!api) return;
+      var secondi = Math.round((Date.now() - inizio) / 1000);
+      var hh = String(Math.floor(secondi / 3600)).padStart(2, "0");
+      var mm = String(Math.floor(secondi / 60) % 60).padStart(2, "0");
+      var ss = String(secondi % 60).padStart(2, "0");
+      api.LMSSetValue("cmi.core.score.min", "0");
+      api.LMSSetValue("cmi.core.score.max", "100");
+      api.LMSSetValue("cmi.core.score.raw", String(punteggio));
+      api.LMSSetValue("cmi.core.lesson_status", punteggio >= 60 ? "passed" : "failed");
+      api.LMSSetValue("cmi.core.session_time", hh + ":" + mm + ":" + ss);
+      api.LMSCommit("");
+      api.LMSFinish("");
+      esito.textContent = "Punteggio: " + punteggio + "/100 - " + (punteggio >= 60 ? "superato" : "non superato");
+    });
+  </script>
+</body>
+</html>
