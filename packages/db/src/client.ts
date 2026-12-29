@@ -165,8 +165,11 @@ export async function applicaMigrazioni(db: Db): Promise<string[]> {
 export async function caricaDatiDemo(db: Db): Promise<boolean> {
   const [{ n }] = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM allievi");
   if (n > 0) return false;
-  const sql = await readFile(path.join(cartellaDb(), "seed", "dati-demo.sql"), "utf8");
-  await db.transazione((tx) => tx.esegui(sql));
+  const file = ["dati-demo.sql", "dati-demo-lms.sql", "dati-demo-iscrizioni.sql"].map((nome) => readFile(path.join(cartellaDb(), "seed", nome), "utf8"));
+  const sql = await Promise.all(file);
+  await db.transazione(async (tx) => {
+    for (const istruzioni of sql) await tx.esegui(istruzioni);
+  });
   return true;
 }
 
@@ -187,7 +190,7 @@ export function getDb(): Promise<Db> {
       delete globale[CHIAVE];
       throw errore;
     });
-    if (!url) console.error("[db] modalità demo: PostgreSQL in memoria (PGlite) con i dati demo");
+    if (!url) console.warn("[db] modalità demo: PostgreSQL in memoria (PGlite) con i dati demo");
   }
   return globale[CHIAVE];
 }

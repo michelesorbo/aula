@@ -1,0 +1,185 @@
+// Registro delle operazioni, impostazioni dell'ente, notifiche e CSV.
+import type { Db } from "../../db/src/client.ts";
+
+export async function registraAudit(db: Db, attore: string, azione: string, dettagli: Record<string, unknown>): Promise<void> {
+  await db.query("INSERT INTO audit_log (attore, azione, dettagli) VALUES ($1, $2, $3::jsonb)", [attore, azione, JSON.stringify(dettagli)]);
+}
+
+// --- Impostazioni --------------------------------------------------------------
+
+export type Ente = {
+  nome: string;
+  sede: string;
+  codiceFiscale: string;
+  legaleRappresentante: string;
+  email: string;
+  telefono: string;
+};
+export type Documento = { versione: number; testo: string };
+/** Catalogo e vendite: valgono solo per le edizioni con iscrizione autonoma. */
+export type Vendite = {
+  /** Chiunque può crearsi un account da allievo. */
+  registrazioneAperta: boolean;
+  intestatarioConto: string;
+  /** Vuoto: il bonifico non viene proposto. */
+  iban: string;
+  /** Giorni per fare il bonifico: fino ad allora il posto resta riservato. */
+  giorniPagamento: number;
+  notaPrezzi: string;
+};
+export type Impostazioni = { ente: Ente; privacy: Documento; condizioni: Documento; vendite: Vendite; condizioniVendita: Documento };
+
+export const IMPOSTAZIONI_PREDEFINITE: Impostazioni = {
+  ente: { nome: "Ente di formazione", sede: "", codiceFiscale: "", legaleRappresentante: "", email: "", telefono: "" },
+  privacy: {
+    versione: 1,
+    testo:
+      "TESTO DI ESEMPIO, da sostituire con l'informativa dell'ente.\n\nPer erogare il corso e documentarne la frequenza registriamo accessi, tempo di collegamento, lezioni seguite ed esiti delle verifiche. Non usiamo dati biometrici e non tracciamo tasti, clic o movimenti del mouse.",
+  },
+  condizioni: {
+    versione: 1,
+    testo:
+      "TESTO DI ESEMPIO, da sostituire con le condizioni dell'ente.\n\nL'account è personale. I materiali didattici sono riservati agli iscritti: non possono essere copiati, registrati o diffusi ad altri.",
+  },
+  vendite: { registrazioneAperta: false, intestatarioConto: "", iban: "", giorniPagamento: 7, notaPrezzi: "" },
+  condizioniVendita: {
+    versione: 1,
+    testo:
+      "TESTO DI ESEMPIO, da sostituire con le condizioni di vendita dell'ente.\n\nQui vanno indicati almeno: chi vende, cosa comprende il prezzo, come e quando si paga, il diritto di recesso con i suoi termini e le sue eccezioni, come chiedere un rimborso e a chi rivolgersi per un reclamo.",
+  },
+};
+
+export async function leggiImpostazioni(db: Db): Promise<Impostazioni> {
+  const righe = await db.query<{ chiave: string; valore: Record<string, unknown> }>("SELECT chiave, valore FROM impostazioni");
+  const salvate = Object.fromEntries(righe.map((r) => [r.chiave, r.valore]));
+  return {
+    ente: { ...IMPOSTAZIONI_PREDEFINITE.ente, ...salvate["ente"] },
+    privacy: { ...IMPOSTAZIONI_PREDEFINITE.privacy, ...salvate["privacy"] },
+    condizioni: { ...IMPOSTAZIONI_PREDEFINITE.condizioni, ...salvate["condizioni"] },
+    vendite: { ...IMPOSTAZIONI_PREDEFINITE.vendite, ...salvate["vendite"] },
+    condizioniVendita: { ...IMPOSTAZIONI_PREDEFINITE.condizioniVendita, ...salvate["condizioniVendita"] },
+  };
+}
+
+/** Un testo cambiato prende una nuova versione. */
+const nuovaVersione = (vecchio: Documento, testo: string): Documento =>
+  vecchio.testo === testo ? vecchio : { versione: vecchio.versione + 1, testo };
+
+async function scriviImpostazioni(tx: Db, valori: Partial<Impostazioni>): Promise<void> {
+  for (const [chiave, valore] of Object.entries(valori)) {
+    await tx.query(
+      `INSERT INTO impostazioni (chiave, valore) VALUES ($1, $2::jsonb)
+       ON CONFLICT (chiave) DO UPDATE SET valore = EXCLUDED.valore, aggiornata_il = now()`,
+      [chiave, JSON.stringify(valore)],
+    );
+  }
+}
+
+/** Salva le impostazioni. Un testo cambiato prende una nuova versione: gli allievi lo riaccettano. */
+export async function salvaImpostazioni(nuove: { ente: Ente; privacy: string; condizioni: string }, attore: string, db: Db): Promise<void> {
+  const attuali = await leggiImpostazioni(db);
+  await db.transazione(async (tx) => {
+    await scriviImpostazioni(tx, {
+      ente: nuove.ente,
+      privacy: nuovaVersione(attuali.privacy, nuove.privacy),
+      condizioni: nuovaVersione(attuali.condizioni, nuove.condizioni),
+    });
+    await registraAudit(tx, attore, "modifica_impostazioni", {});
+  });
+}
+
+/** Salva catalogo e vendite. Il cambio di IBAN resta nel registro: è il dato che fa gola a chi truffa. */
+export async function salvaVendite(nuove: Vendite & { condizioniVendita: string }, attore: string, db: Db): Promise<void> {
+  const attuali = await leggiImpostazioni(db);
+  const { condizioniVendita, ...vendite } = nuove;
+  await db.transazione(async (tx) => {
+    await scriviImpostazioni(tx, { vendite, condizioniVendita: nuovaVersione(attuali.condizioniVendita, condizioniVendita) });
+    await registraAudit(tx, attore, "modifica_vendite", {
+      registrazioneAperta: vendite.registrazioneAperta, ibanCambiato: vendite.iban !== attuali.vendite.iban,
+    });
+  });
+}
+
+// --- Notifiche -----------------------------------------------------------------
+
+export async function notifica(db: Db, utenti: readonly string[], dati: { titolo: string; testo?: string; link?: string }): Promise<void> {
+  if (utenti.length === 0) return;
+  await db.query(
+    "INSERT INTO notifiche (utente_id, titolo, testo, link) SELECT unnest($1::text[]), $2, $3, $4",
+    [[...new Set(utenti)], dati.titolo, dati.testo ?? "", dati.link ?? null],
+  );
+}
+
+export async function iscrittiEdizione(db: Db, edizioneId: string): Promise<string[]> {
+  const righe = await db.query<{ allievo_id: string }>("SELECT allievo_id FROM iscrizioni WHERE edizione_id = $1", [edizioneId]);
+  return righe.map((r) => r.allievo_id);
+}
+
+// --- CSV -----------------------------------------------------------------------
+
+/**
+ * CSV con punto e virgola e BOM, come lo apre Excel in italiano. Le celle che
+ * iniziano con = + - @ prendono un apostrofo: un nome non deve diventare una formula.
+ */
+export function creaCsv(intestazioni: readonly string[], righe: ReadonlyArray<readonly unknown[]>): string {
+  const cella = (valore: unknown) => {
+    let testo = valore === null || valore === undefined ? "" : valore instanceof Date ? valore.toISOString() : String(valore);
+    if (typeof valore !== "number" && /^[=+\-@\t\r]/.test(testo)) testo = `'${testo}`;
+    return /[";\r\n]/.test(testo) ? `"${testo.replaceAll('"', '""')}"` : testo;
+  };
+  return `\uFEFF${[intestazioni, ...righe].map((riga) => riga.map(cella).join(";")).join("\r\n")}\r\n`;
+}
+
+/** Legge un CSV con intestazione; separatore `;`, `,` o tabulazione. Le chiavi sono in minuscolo. */
+export function leggiCsv(testo: string, massimoRighe = 2000): Array<Record<string, string>> {
+  const pulito = testo.replace(/^\uFEFF/, "");
+  const prima = pulito.slice(0, pulito.search(/\r?\n|$/));
+  const separatore = [";", "\t", ","].find((s) => prima.includes(s)) ?? ";";
+  const righe: string[][] = [[]];
+  let cella = "";
+  let traVirgolette = false;
+  const chiudiCella = () => {
+    righe.at(-1)!.push(cella);
+    cella = "";
+  };
+  for (let i = 0; i < pulito.length; i++) {
+    const c = pulito[i]!;
+    if (traVirgolette) {
+      if (c !== '"') cella += c;
+      else if (pulito[i + 1] === '"') {
+        cella += '"';
+        i++;
+      } else traVirgolette = false;
+    } else if (c === '"' && cella === "") traVirgolette = true;
+    else if (c === separatore) chiudiCella();
+    else if (c === "\n") {
+      chiudiCella();
+      righe.push([]);
+    } else if (c !== "\r") cella += c;
+  }
+  chiudiCella();
+  const [intestazioni = [], ...dati] = righe.filter((r) => r.some((v) => v.trim() !== ""));
+  if (dati.length > massimoRighe) throw new Error(`Troppe righe: massimo ${massimoRighe}`);
+  const chiavi = intestazioni.map((v) => v.trim().toLowerCase());
+  return dati.map((riga) => Object.fromEntries(chiavi.map((chiave, i) => [chiave, (riga[i] ?? "").trim()])));
+}
+
+// --- Consensi -------------------------------------------------------------------
+
+/** Documenti che l'utente non ha ancora accettato nella versione corrente. */
+export async function consensiMancanti(utenteId: string, db: Db): Promise<Array<"privacy" | "condizioni">> {
+  const impostazioni = await leggiImpostazioni(db);
+  const righe = await db.query<{ documento: string; versione: number }>("SELECT documento, versione FROM consensi WHERE utente_id = $1", [utenteId]);
+  return (["privacy", "condizioni"] as const).filter(
+    (d) => !righe.some((r) => r.documento === d && r.versione === impostazioni[d].versione),
+  );
+}
+
+export async function registraConsensi(utenteId: string, db: Db): Promise<void> {
+  const impostazioni = await leggiImpostazioni(db);
+  for (const documento of ["privacy", "condizioni"] as const) {
+    await db.query("INSERT INTO consensi (utente_id, documento, versione) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", [
+      utenteId, documento, impostazioni[documento].versione,
+    ]);
+  }
+}

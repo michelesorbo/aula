@@ -8,10 +8,11 @@ import type { Regione } from "../regioni/tipi.ts";
 
 /**
  * Data di riferimento per "giorni dall'ultimo accesso": i dati demo sono una
- * fotografia al 9 dicembre 2026. AULA_DATA_RIFERIMENTO=oggi usa la data reale.
+ * fotografia al 9 dicembre 2026. AULA_DATA_RIFERIMENTO=oggi usa la data reale,
+ * che in produzione è già quella predefinita.
  */
 export function dataRiferimento(): string {
-  const valore = process.env.AULA_DATA_RIFERIMENTO ?? "2026-12-09";
+  const valore = process.env.AULA_DATA_RIFERIMENTO || (process.env.NODE_ENV === "production" ? "oggi" : "2026-12-09");
   if (valore === "oggi") return new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(valore) || Number.isNaN(Date.parse(valore))) {
     throw new Error("AULA_DATA_RIFERIMENTO deve essere AAAA-MM-GG oppure 'oggi'");

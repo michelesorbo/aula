@@ -1,0 +1,11 @@
+// Scarica un file caricato, se la persona ha il diritto di vederlo.
+import { inviaContenuto } from "@/lib/archivio";
+import { trovaFile } from "@/lib/permessi";
+import { leggiSessione } from "@/lib/sessione";
+
+export async function GET(request: Request, { params }: { params: Promise<{ fileId: string }> }): Promise<Response> {
+  const sessione = await leggiSessione();
+  if (!sessione) return new Response("Non autenticato", { status: 401 });
+  const file = await trovaFile(sessione, (await params).fileId);
+  return file ? inviaContenuto(request, file, "private, max-age=300") : new Response("Non trovato", { status: 404 });
+}

@@ -13,7 +13,7 @@ inventati (vedi STRUTTURA.md). Mai collegarsi alla piattaforma in produzione.
 | Test | `npm test` | tutti verdi (core, db, worker, MCP, hook) |
 | Tipi | `npm run typecheck` | nessun errore |
 | Lint | `npm run lint` | nessun errore |
-| Build | `npm run build` | 14 route, nessun errore |
+| Build | `npm run build` | 61 route, nessun errore |
 
 Il tutor AI risponde solo con una credenziale per l'API di Claude: `ant auth
 login` (account Claude Console) oppure `ANTHROPIC_API_KEY` nel proprio `.env`.
@@ -46,13 +46,14 @@ Accesso dimostrativo, senza password:
 | Allievo | Dario Campione `ALL-0004` | mai collegato |
 | Docente | Elena Modello `DOC-0001` | registro di Piemonte e Calabria |
 | Docente | Franco Saggio `DOC-0002` | registro della Campania |
-| Amministrazione | Ispettore regionale `ISP-DEMO` | tutti i registri, in sola visione |
+| Amministratore | Segreteria `AMM-DEMO` | utenti, edizioni, attestati, report |
+| Ispettore | Ispettore regionale `ISP-DEMO` | registri, schede, attestati e log, in sola visione |
 
 ### Percorso dimostrativo (circa 15 minuti)
 
-1. **Ada** → I miei corsi → *Sicurezza informatica di base*: report di
+1. **Elena** → Edizioni → *Sicurezza informatica di base* → Ada Finta: report di
    frequenza (il 3 dicembre la pausa di 15 minuti non viene contata).
-2. **Contenuto SCORM** → rispondere al quiz → "Invia le risposte". Il
+2. **Ada** → I miei corsi → lezione SCORM *Password e autenticazione* → rispondere al quiz → "Invia le risposte". Il
    contenuto chiama `LMSCommit`/`LMSFinish`; il commit arriva a
    `/api/scorm/[tentativoId]/commit` e l'identità viene dalla sessione, non dal pacchetto.
 3. **Elena** → Edizioni → Registro: stampa o PDF dal pulsante.
@@ -220,13 +221,14 @@ feriali. I solleciti vengono registrati in `audit_log`, non inviati.
 
 ## Limiti noti, da dire in aula
 
-- Accesso dimostrativo senza password: CAL-07 chiede la verifica
-  dell'identità. Con `NODE_ENV=production` l'accesso demo è disattivato.
+- Gli utenti demo entrano senza password. Con `NODE_ENV=production` quel riquadro
+  sparisce e si entra solo con email e password. CAL-07 chiede anche la verifica
+  dell'identità, che resta a carico dell'ente.
 - Il contenuto SCORM gira nella stessa origine della piattaforma: per pacchetti
   non fidati serve un'origine separata.
 - Regole regionali e requisiti sono una bozza da validare
-  (REQUISITI-NORMATIVI.md). Non implementati: pop-up di verifica della presenza
-  (CAL-03), backup notturno, report PDF generato dal server (oggi: stampa del browser).
+  (REQUISITI-NORMATIVI.md). Non implementati: conferma di presenza dentro gli
+  SCORM (CAL-03; c'è nelle lezioni di Aula), backup notturno, report PDF generato dal server (oggi: stampa del browser).
 - Il tutor usa `claude-opus-5-5` con il fallback lato server attivo: se il
   modello rifiuta per una regola di sicurezza, l'API riprova su un modello di
   riserva. Ogni domanda consuma credito API.

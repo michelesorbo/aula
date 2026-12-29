@@ -75,10 +75,42 @@ https://www.regione.piemonte.it/governo/bollettino/abbonati/2025/40/attach/dda15
 
 Da validare: la D.D. 554/2025 non precisa quali log o report produrre. La
 D.D. n. 351 del 18.6.2025 riguarda controllo e monitoraggio della FAD
-("Tracciatura della FAD"): testo dell'atto **non letto**
+("Tracciatura della FAD"): letta il 15 dicembre 2026, vedi PIE-06
 (https://www.regione.piemonte.it/web/media/49863/download), va acquisito perché
 è il riferimento per i controlli. Pagina di riferimento:
 https://www.regione.piemonte.it/web/temi/istruzione-formazione-lavoro/formazione-professionale/direttive-regionali/direttiva-per-riconoscimento-corsi
+
+## Aggiunte del 15 dicembre 2026 (bozza, da validare)
+
+L'Accordo Stato-Regioni 59/CSR del 17.4.2025 riguarda la formazione sulla
+sicurezza sul lavoro. Per gli altri corsi le sue soglie sono un riferimento, non
+un obbligo. Gli ID sono quelli di [docs/PIANO-LMS.md](docs/PIANO-LMS.md), con le
+fonti.
+
+| ID | Requisito (sintesi) | Punto | In Aula | Limiti |
+| --- | --- | --- | --- | --- |
+| ASR-01 | Certificare svolgimento, completamento, durata e verifiche per unità didattica | parte IV, 3.3.2 | `progressi_lezioni`, `eventi_fruizione` | |
+| ASR-02 | Corsi conformi a SCORM o equivalente | parte IV, 3.3.2 | generatore e lettore SCORM | |
+| ASR-03 | Frequenza di almeno il 90% per la verifica finale | parte I, 3 e) | soglia per corso, controllata all'emissione dell'attestato | non blocca l'avvio della verifica |
+| ASR-04 | Almeno 30 domande (10 negli aggiornamenti), 3 alternative, soglia 70% | parte IV, 6 | avvisi nell'editor | avvisi, non blocchi |
+| ASR-05 | Contenuto dell'attestato | parte I, 6 | `attestati` | firma a mano sulla stampa |
+| ASR-06 | Verbale della verifica e fascicolo conservato 10 anni | parte I, 5 e 7 | registro dell'edizione, stampabile | manca il verbale; la conservazione dipende dai backup |
+| ASR-07 | Gradimento anonimo | parte IV, 5 | `risposte_gradimento` | risultati da 3 risposte in su |
+| ASR-08 | Scheda progettuale con presa visione | parte IV, 3.3.4 | obiettivi e programma nella pagina del corso | manca la presa visione per corso |
+| ASR-09 | Niente social login; consenso archiviato | parte IV, 3.2.3 | `consensi`, con versione e data | testi dell'ente da scrivere |
+| PIE-06 | Piattaforma e link a calendario per ogni lezione in FAD | Piemonte, D.D. 351 del 18.6.2025 | `sessioni_live` | un link mancante non blocca la creazione |
+
+Novità sui requisiti già elencati:
+
+- **CAL-03**: la conferma periodica di presenza c'è per lezioni, compiti ed
+  esercizi di Aula. Non c'è dentro i contenuti SCORM.
+- **CAL-05, CAM-03**: l'ispettore ha un account proprio, limitabile per regione e
+  con scadenza. Le consultazioni finiscono in `audit_log`.
+- **CAL-07**: accesso con email e password personale. Verifica dell'identità e
+  backup restano a carico dell'ente.
+- **Calcolo del tempo asincrono**: le lezioni di Aula entrano nel report di
+  frequenza. Tra due segnali di attività si contano al massimo 3 minuti; per gli
+  SCORM resta il limite precedente di 30. **Da validare.**
 
 ## Domande per l'ufficio accreditamento
 

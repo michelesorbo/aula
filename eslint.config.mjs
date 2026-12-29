@@ -16,6 +16,8 @@ export default defineConfig([
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
     },
   },
+  // Lettore dei pacchetti SCORM: gira nel browser, fuori dall'app web.
+  { files: ["packages/core/src/scorm/modello/*.js"], languageOptions: { globals: globals.browser, sourceType: "script" } },
   {
     files: ["apps/web/**/*.{ts,tsx}"],
     plugins: { "react-hooks": reactHooks, "@next/next": nextPlugin },

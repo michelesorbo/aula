@@ -194,7 +194,7 @@ sezioni precedenti non sono cambiate.
 | `AULA_SESSIONE_SEGRETO` | chiave della firma dei cookie (almeno 32 caratteri; obbligatoria in produzione) |
 | `AULA_ACCESSO_DEMO` | `1` abilita l'accesso dimostrativo anche con `NODE_ENV=production` |
 | `AULA_DB_HOST_CONSENTITI` | host del database ammessi oltre a quelli locali, separati da virgola |
-| `AULA_DATA_RIFERIMENTO` | data "di oggi" per i dati demo (predefinita `2026-12-09`; `oggi` per la data reale) |
+| `AULA_DATA_RIFERIMENTO` | data "di oggi" per i dati demo (predefinita `2026-12-09`; `oggi` per la data reale, predefinita con `NODE_ENV=production`) |
 | `AULA_RADICE` | radice del repository, se non si avvia dalla cartella del progetto |
 | `BBB_WEBHOOK_URL` | URL registrato su BBB, se diverso da quello visto dall'app (proxy) |
 | `CARTELLA_SCORM` | dove estrarre i pacchetti (predefinita `.aula/scorm`) |
@@ -202,3 +202,122 @@ sezioni precedenti non sono cambiate.
 Senza `DATABASE_URL` app web, server MCP e `accoda --subito` usano PostgreSQL in
 memoria (PGlite) con i dati demo, uno per processo. Il worker richiede
 `DATABASE_URL`.
+
+## Aggiunte (15 dicembre 2026, da approvare)
+
+Nomi introdotti per completare l'LMS secondo [docs/PIANO-LMS.md](docs/PIANO-LMS.md).
+
+### Ruoli
+
+`allievo`, `docente`, `amministratore`, `ispettore`. Codici `AMM-...` e `ISP-...`
+accanto a quelli esistenti; utenti demo `AMM-DEMO` e `ISP-DEMO`.
+
+### Tabelle (`0002_lms.sql`)
+
+| Ambito | Tabelle |
+| --- | --- |
+| Accesso | `utenti`, `inviti`, `tentativi_accesso`, `consensi`, `impostazioni` |
+| Didattica | `moduli`, `lezioni`, `quiz`, `domande`, `file_caricati` |
+| Svolgimento | `progressi_lezioni`, `tentativi_quiz`, `consegne` |
+| Fine corso | `attestati`, `gradimento_compilato`, `risposte_gradimento` |
+| Comunicazione | `avvisi`, `notifiche`, `discussioni`, `messaggi` |
+
+`eventi_fruizione` accetta anche le lezioni interne; `presenze_live` accetta
+l'origine `registro` (appello), sempre con `registrato_da`.
+
+### `packages/core/src`
+
+| File | Cosa contiene |
+| --- | --- |
+| `identita/utenti.ts`, `password.ts` | account, inviti, accesso, importazione CSV; password con scrypt |
+| `identita/crea-amministratore.ts` | comando `npm run admin:crea` |
+| `registro.ts` | `audit_log`, impostazioni, notifiche, CSV, consensi |
+| `didattica/blocchi.ts`, `domande.ts` | contenuti e domande: validazione, HTML, correzione (anche nel browser) |
+| `didattica/corsi.ts`, `quiz.ts`, `progressi.ts`, `edizioni.ts` | progettazione; tentativi; avanzamento e compiti; edizioni, calendario, appello |
+| `attestati/attestati.ts` | requisiti, emissione, revoca, verifica, gradimento |
+| `scorm/importa.ts`, `zip.ts`, `genera.ts`, `modello/` | importazione; scrittura di zip; generatore SCORM 1.2 e 2004 |
+| `bbb/api.ts` | creazione e ingresso nelle riunioni BigBlueButton |
+
+### `apps/web`
+
+| Percorso | Cosa contiene |
+| --- | --- |
+| `app/(amministrazione)/amministrazione/` | utenti, importazione, nuove edizioni, impostazioni |
+| `app/(docente)/progettazione/` | corsi, editor di lezioni ed esercizi, pacchetti SCORM |
+| `app/(docente)/edizioni/[edizioneId]/` | classe, calendario, comunicazioni, attestati, registro, impostazioni |
+| `app/(docente)/valutazioni/` | correzione di esercizi e compiti |
+| `app/(allievo)/` | corsi, lezioni, tentativi, gradimento |
+| `app/{pannello,agenda,attestati,discussioni,assistenza,notifiche,profilo}/` | pagine comuni |
+| `app/{report,attivita}/` | amministratore e ispettore |
+| `app/{accesso,invito,consensi,verifica}/` | ingresso; verifica pubblica degli attestati |
+| `app/live/[sessioneId]/`, `app/file/[fileId]/`, `app/anteprima-scorm/` | ingresso alle dirette; download; anteprima isolata |
+| `app/api/{file,lezioni,tentativi,esporta}/`, `app/api/scorm/{genera,importa}/` | caricamenti, segnale di studio, risposte, CSV, pacchetti |
+| `lib/permessi.ts` | chi può vedere o modificare cosa: unico punto di controllo |
+
+### Comandi e variabili
+
+`npm run admin:crea`, `npm run db:prepara -- --senza-demo`. Variabili nuove:
+`AULA_URL` (indirizzo pubblico) e `CARTELLA_FILE` (predefinita `.aula/file`).
+
+### Catalogo e iscrizioni online (`0003_iscrizioni_online.sql`)
+
+Prezzo, posti e periodo d'iscrizione stanno sull'**edizione**. Se è gratuita
+l'allievo entra subito; se è a pagamento nasce un **ordine** e l'iscrizione
+arriva solo con `confermaPagamento`.
+
+| Tabella | Novità |
+| --- | --- |
+| `edizioni` | `iscrizione` (`segreteria` o `autonoma`), `prezzo_centesimi`, `iscrizioni_dal`, `iscrizioni_al`, `posti_massimi` |
+| `iscrizioni` | `origine`: `segreteria`, `autonoma`, `pagamento` |
+| `ordini` | id `ORD-AAAA-NNNNNN`; stati `in_attesa`, `pagato`, `annullato`, `rimborsato`. "Scaduto" si calcola da `scade_il`. Le righe non si cancellano |
+| `impostazioni` | chiavi `vendite` e `condizioniVendita` |
+
+| File | Cosa contiene |
+| --- | --- |
+| `packages/core/src/vendite/catalogo.ts` | `catalogo`, `leggiOfferta`, `iscrivitiDaSolo`, `leggiIscrizioneOnline`, `salvaIscrizioneOnline` |
+| `packages/core/src/vendite/ordini.ts` | `creaOrdine`, `confermaPagamento`, `annullaOrdine`, `rimborsaOrdine`, `leggiOrdine`, `elencoOrdini` |
+| `packages/core/src/identita/utenti.ts` | `registraAllievo` |
+| `packages/core/src/registro.ts` | `salvaVendite` |
+| `apps/web/app/catalogo/`, `app/registrazione/` | pagine pubbliche |
+| `apps/web/app/(allievo)/iscrizione/[edizioneId]/` | conferma dell'ordine |
+| `apps/web/app/ordini/` | ordini dell'allievo e gestione della segreteria |
+| `apps/web/lib/vendite.ts` | metodi di pagamento attivi, ritorno dopo l'accesso |
+| `apps/web/components/CornicePubblica.tsx` | cornice delle pagine senza accesso |
+| `packages/db/seed/dati-demo-iscrizioni.sql` | edizioni demo `EDZ-DEMO-001-B`, `-002-B`, `-003-B` e un ordine in attesa |
+
+### Pagamento con Stripe (`0004_pagamenti_stripe.sql`)
+
+`ordini` ha due colonne in più: `sessione_stripe` (la pagina di pagamento, una per
+ordine) e `problema_pagamento` (somma incassata su un ordine che non si può
+confermare). Nessuna dipendenza nuova: si chiama l'API con `fetch`, a versione fissata.
+
+| File | Cosa contiene |
+| --- | --- |
+| `packages/core/src/vendite/stripe.ts` | `leggiConfigStripe`, `apriPagamento`, `controllaPagamento`, `chiudiPagamento`, `chiudiProblema`, `firmaStripeValida`, `gestisciEventoStripe` |
+| `packages/core/test/stripe.test.ts` | test con uno Stripe finto |
+| `apps/web/app/api/stripe/webhook/route.ts` | conferme e rimborsi firmati da Stripe |
+| `apps/web/app/ordini/[ordineId]/ritorno/route.ts` | ritorno dalla pagina di pagamento: chiede l'esito a Stripe |
+
+| Variabile | Uso |
+| --- | --- |
+| `STRIPE_SECRET_KEY` | chiave segreta o limitata. Di prova solo con l'accesso demo; reale solo con `DATABASE_URL` e senza accesso demo |
+| `STRIPE_WEBHOOK_SECRET` | segreto della firma dei webhook (`whsec_...`) |
+
+Senza queste variabili la demo propone un pagamento simulato, che in produzione non
+compare. I rimborsi si fanno su Stripe e Aula li registra.
+
+### Immagine di copertina (`0005_copertine.sql`)
+
+`corsi.copertina_id` indica un file di `file_caricati` con uso `copertina`. Se è vuoto
+si vede il colore del corso. Un corso duplicato usa lo stesso file, che si cancella
+quando nessun corso lo usa più.
+
+| File | Cosa contiene |
+| --- | --- |
+| `packages/core/src/didattica/copertine.ts` | `tipoImmagine`, `impostaCopertina`, `leggiCopertina` |
+| `packages/core/test/copertine.test.ts` | test |
+| `apps/web/app/api/file/route.ts` | caricamento con `?copertina=<corsoId>` |
+| `apps/web/app/copertina/[fileId]/route.ts` | immagine pubblica; se il corso è in bozza la vede solo chi può modificarlo |
+| `apps/web/app/(docente)/progettazione/[corsoId]/impostazioni/CaricaCopertina.tsx` | scelta dell'immagine, ridotta nel browser a 1600 pixel |
+| `apps/web/components/Copertina.tsx` | attributi dell'elemento di copertina, usati da tutte le pagine |
+| `apps/web/components/Navigazione.tsx` | menu dell'app: testata in alto, barra in basso e pannello "Menu" sui telefoni |

@@ -4,6 +4,7 @@
 // una persona (regola "ask" in .claude/settings.json).
 import { getDb, type Db } from "../../../db/src/client.ts";
 import type { PresenzaLive } from "../bbb/eventi.ts";
+import { PAUSA_MASSIMA_LEZIONE_MS } from "../didattica/progressi.ts";
 import { intervalliPresenza, minutiTra } from "./calcolo.ts";
 
 export type RigaReportFrequenza = {
@@ -19,6 +20,8 @@ export const FUSO_ORARIO = "Europe/Rome";
 // Fruizione asincrona: eventi dello stesso contenuto distanti al massimo 30
 // minuti formano un unico collegamento, misurato con l'orologio del server
 // dal primo all'ultimo evento. Regola da validare con l'ufficio accreditamento.
+// Le lezioni di Aula segnalano ogni minuto di essere aperte e visibili: per
+// loro vale la pausa più corta di didattica/progressi.ts.
 const PAUSA_MASSIMA_ASINCRONA_MS = 30 * 60_000;
 
 const formatoGiorno = new Intl.DateTimeFormat("en-CA", {
@@ -58,7 +61,7 @@ type RigaPresenza = {
   avvenuto_il: Date;
 };
 type RigaSessione = { id: string; titolo: string; chiusa_il: Date | null };
-type RigaFruizione = { avvenuto_il: Date; titolo: string };
+type RigaFruizione = { avvenuto_il: Date; titolo: string; lezione: boolean };
 
 /** Produce il report per allievo: un collegamento per riga, in ordine di tempo. */
 export async function generaReportFrequenza(
@@ -103,13 +106,15 @@ export async function generaReportFrequenza(
     inizio: i.inizio.getTime(),
   }));
 
-  // --- Fruizione asincrona (SCORM) ---
+  // --- Fruizione asincrona (SCORM e lezioni di Aula) ---
   const fruizione = await conn.query<RigaFruizione>(
-    `SELECT e.avvenuto_il, coalesce(p.titolo, 'Contenuto SCORM') AS titolo
+    `SELECT e.avvenuto_il, coalesce(l.titolo, p.titolo, 'Contenuto SCORM') AS titolo, e.lezione_id IS NOT NULL AS lezione
        FROM eventi_fruizione e
+       LEFT JOIN lezioni l ON l.id = e.lezione_id
        LEFT JOIN tentativi_scorm t ON t.id = e.tentativo_id
        LEFT JOIN pacchetti_scorm p ON p.id = t.pacchetto_id
-      WHERE e.edizione_id = $1 AND e.allievo_id = $2 AND e.tipo IN ('avvio_sco', 'commit_scorm')
+      WHERE e.edizione_id = $1 AND e.allievo_id = $2
+        AND e.tipo IN ('avvio_sco', 'commit_scorm', 'avvio_lezione', 'attivita_lezione', 'verifica_presenza', 'completamento_lezione')
       ORDER BY e.avvenuto_il, e.id`,
     [edizioneId, allievoId],
   );
@@ -123,7 +128,7 @@ export async function generaReportFrequenza(
     const continua =
       gruppo &&
       gruppo.titolo === evento.titolo &&
-      evento.avvenuto_il.getTime() - gruppo.fine.getTime() <= PAUSA_MASSIMA_ASINCRONA_MS;
+      evento.avvenuto_il.getTime() - gruppo.fine.getTime() <= (evento.lezione ? PAUSA_MASSIMA_LEZIONE_MS : PAUSA_MASSIMA_ASINCRONA_MS);
     if (gruppo && continua) {
       gruppo.fine = evento.avvenuto_il;
     } else {

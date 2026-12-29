@@ -1,37 +1,32 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { getDb } from "@/lib/dominio";
-import { accessoDemoAbilitato, impostaSessione, ISPETTORE_DEMO, terminaSessione, type Ruolo } from "@/lib/sessione";
+import { autentica, getDb, registraAudit, trovaUtente, utenteAttivo } from "@/lib/dominio";
+import { campo, tenta, type Esito } from "@/lib/modulo";
+import { accessoDemoAbilitato, impostaSessione, terminaSessione } from "@/lib/sessione";
+import { ritornoSicuro } from "@/lib/vendite";
 
-async function trovaUtente(id: string): Promise<{ ruolo: Ruolo; nome: string } | null> {
-  if (id === ISPETTORE_DEMO.id) return { ruolo: "ispettore", nome: ISPETTORE_DEMO.nome };
-  const db = await getDb();
-  if (/^ALL-\d{4}$/.test(id)) {
-    const [riga] = await db.query<{ nome: string }>("SELECT nome FROM allievi WHERE id = $1", [id]);
-    return riga ? { ruolo: "allievo", nome: riga.nome } : null;
-  }
-  if (/^DOC-\d{4}$/.test(id)) {
-    const [riga] = await db.query<{ nome: string }>("SELECT nome FROM docenti WHERE id = $1", [id]);
-    return riga ? { ruolo: "docente", nome: riga.nome } : null;
-  }
-  return null;
+/** Accesso con email e password. */
+export async function accedi(_precedente: Esito, dati: FormData): Promise<Esito> {
+  return tenta(async () => {
+    const indirizzo = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() || "locale";
+    const password = dati.get("password");
+    const utente = await autentica(campo(dati, "email", 200), typeof password === "string" ? password : "", indirizzo, await getDb());
+    await impostaSessione(utente);
+    redirect(ritornoSicuro(dati.get("torna")) || "/pannello");
+  });
 }
 
-/** Accesso demo: si sceglie un utente inventato, senza password. */
+/** Accesso demo: si sceglie un utente inventato, senza password. Vale solo per gli indirizzi @example.test. */
 export async function entra(datiModulo: FormData): Promise<void> {
   if (!accessoDemoAbilitato()) throw new Error("Accesso demo disattivato");
-  const id = String(datiModulo.get("utente") ?? "");
-  const utente = await trovaUtente(id);
-  if (!utente) redirect("/accesso?errore=1");
-
-  await impostaSessione({ ruolo: utente.ruolo, id, nome: utente.nome });
   const db = await getDb();
-  await db.query("INSERT INTO audit_log (attore, azione, dettagli) VALUES ($1, 'accesso_demo', $2::jsonb)", [
-    id,
-    JSON.stringify({ ruolo: utente.ruolo }),
-  ]);
-  redirect(utente.ruolo === "allievo" ? "/corsi" : "/edizioni");
+  const utente = await trovaUtente(String(datiModulo.get("utente") ?? ""), db);
+  if (!utente || !utente.email.endsWith("@example.test") || !utenteAttivo(utente)) redirect("/accesso?errore=1");
+  await impostaSessione(utente);
+  await registraAudit(db, utente.id, "accesso_demo", { ruolo: utente.ruolo });
+  redirect(ritornoSicuro(datiModulo.get("torna")) || "/pannello");
 }
 
 export async function esci(): Promise<void> {
