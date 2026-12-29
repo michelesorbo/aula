@@ -8,7 +8,7 @@ export const regoleCampania: RegoleRegione = {
   stato: "bozza da validare",
   oreMassimeGiornaliere: null,
   pausa: null,
-  verificaPresenzaPopup: false,
+  verificaPresenzaPopup: null,
   ritardoMassimoMinuti: 30,
   uscitaAnticipataMassimaMinuti: 15,
   giorniFruizioneAsincrona: 7,
@@ -16,7 +16,7 @@ export const regoleCampania: RegoleRegione = {
   quotaFad: {
     regolamentati: null,
     nonRegolamentati: null,
-    fsePlus: { massimaPercentuale: 40, su: "ore totali" },
+    fsePlus: { requisito: "CAM-07", massimaPercentuale: 40, su: "ore totali" },
   },
   requisiti: ["CAM-01", "CAM-02", "CAM-03", "CAM-04", "CAM-05", "CAM-06", "CAM-07"],
   fonti: [

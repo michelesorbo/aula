@@ -3,7 +3,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import {
-  aggiornaUtente, cambiaStatoUtente, creaEdizione, creaInvito, creaUtente, ErroreUtente, getDb, ibanValido, importaAllievi, leggiCsv, registraAudit, RUOLI,
+  aggiornaUtente, cambiaStatoUtente, creaEdizione, creaInvito, creaUtente, ErroreUtente, getDb, ibanValido, importaAllievi, leggiCsv, mandaInvito, registraAudit, RUOLI,
   salvaImpostazioni, salvaVendite, trovaUtente, type DatiUtente, type Regione,
 } from "@/lib/dominio";
 import { campo, giorno, numero, obbligatorio, scelta, spunta, tenta, type Esito } from "@/lib/modulo";
@@ -57,6 +57,14 @@ export async function invita(_precedente: Esito, dati: FormData): Promise<Esito>
   });
 }
 
+export async function invitaPerEmail(_precedente: Esito, dati: FormData): Promise<Esito> {
+  return tenta(async () => {
+    const sessione = await richiediRuolo("amministratore");
+    await mandaInvito(campo(dati, "utenteId", 20), sessione.id, await getDb());
+    return { ok: "Link in partenza verso il suo indirizzo: vale 72 ore e una volta sola." };
+  });
+}
+
 export async function cambiaStato(_precedente: Esito, dati: FormData): Promise<Esito> {
   return tenta(async () => {
     const sessione = await richiediRuolo("amministratore");
@@ -94,7 +102,9 @@ export async function importa(_precedente: Esito, dati: FormData): Promise<Esito
     const edizioneId = campo(dati, "edizioneId", 60) || null;
     if (edizioneId && (await db.query("SELECT 1 FROM edizioni WHERE id = $1", [edizioneId])).length === 0) throw new ErroreUtente("Edizione non trovata.");
     const esito = await importaAllievi(righe, edizioneId, sessione.id, db);
-    const riepilogo = `Allievi creati: ${esito.creati.length}. Iscrizioni: ${esito.iscritti}.`;
+    const inviti = spunta(dati, "invita");
+    if (inviti) for (const id of esito.creati) await mandaInvito(id, sessione.id, db);
+    const riepilogo = `Allievi creati: ${esito.creati.length}. Iscrizioni: ${esito.iscritti}.${inviti ? ` Link di accesso in partenza: ${esito.creati.length}.` : ""}`;
     if (esito.errori.length === 0) return { ok: riepilogo };
     const elenco = esito.errori.slice(0, 15).map((e) => `Riga ${e.riga}: ${e.messaggio}`).join(" ");
     return { ok: riepilogo, errore: `Righe non importate: ${esito.errori.length}. ${elenco}${esito.errori.length > 15 ? " …" : ""}` };

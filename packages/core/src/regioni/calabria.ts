@@ -7,13 +7,17 @@ export const regoleCalabria: RegoleRegione = {
   stato: "bozza da validare",
   oreMassimeGiornaliere: 8,
   pausa: { minuti: 15, ogniMinuti: 120 },
-  verificaPresenzaPopup: true,
+  // All. 2, art. 4 c. 2 lett. d: il pop-up blocca il tempo finché l'allievo non
+  // clicca. L'atto non fissa frequenza né tempo di risposta: 15 e 2 minuti sono
+  // valori in bozza, da validare. La frequenza deve restare sotto la pausa
+  // massima di 30 minuti tra eventi SCORM usata da frequenza/report.ts.
+  verificaPresenzaPopup: { ogniMinuti: 15, rispostaEntroMinuti: 2 },
   ritardoMassimoMinuti: null,
   uscitaAnticipataMassimaMinuti: null,
   giorniFruizioneAsincrona: null,
   conservazioneReportMesi: null,
   quotaFad: {
-    regolamentati: { massimaPercentuale: 50, su: "ore di teoria", sincronaPercentuale: 40, asincronaPercentuale: 10 },
+    regolamentati: { requisito: "COM-01", massimaPercentuale: 50, su: "ore di teoria", sincronaPercentuale: 40, asincronaPercentuale: 10 },
     nonRegolamentati: null,
   },
   requisiti: ["COM-01", "CAL-01", "CAL-02", "CAL-03", "CAL-04", "CAL-05", "CAL-06", "CAL-07", "CAL-08"],

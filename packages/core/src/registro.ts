@@ -1,5 +1,6 @@
 // Registro delle operazioni, impostazioni dell'ente, notifiche e CSV.
 import type { Db } from "../../db/src/client.ts";
+import { accodaNotifiche } from "./posta/coda.ts";
 
 export async function registraAudit(db: Db, attore: string, azione: string, dettagli: Record<string, unknown>): Promise<void> {
   await db.query("INSERT INTO audit_log (attore, azione, dettagli) VALUES ($1, $2, $3::jsonb)", [attore, azione, JSON.stringify(dettagli)]);
@@ -102,12 +103,19 @@ export async function salvaVendite(nuove: Vendite & { condizioniVendita: string 
 
 // --- Notifiche -----------------------------------------------------------------
 
-export async function notifica(db: Db, utenti: readonly string[], dati: { titolo: string; testo?: string; link?: string }): Promise<void> {
+/** Notifica in Aula e, a chi le ha attive, per email. `soloInAula`: senza la copia per email. */
+export async function notifica(
+  db: Db,
+  utenti: readonly string[],
+  dati: { titolo: string; testo?: string; link?: string },
+  { soloInAula = false }: { soloInAula?: boolean } = {},
+): Promise<void> {
   if (utenti.length === 0) return;
   await db.query(
     "INSERT INTO notifiche (utente_id, titolo, testo, link) SELECT unnest($1::text[]), $2, $3, $4",
     [[...new Set(utenti)], dati.titolo, dati.testo ?? "", dati.link ?? null],
   );
+  if (!soloInAula) await accodaNotifiche(db, utenti, { titolo: dati.titolo, testo: dati.testo ?? "", link: dati.link ?? null });
 }
 
 export async function iscrittiEdizione(db: Db, edizioneId: string): Promise<string[]> {
@@ -182,4 +190,41 @@ export async function registraConsensi(utenteId: string, db: Db): Promise<void> 
       utenteId, documento, impostazioni[documento].versione,
     ]);
   }
+}
+
+// --- Backup --------------------------------------------------------------------
+
+export type StatoBackup = {
+  ultimo: { quando: Date; esito: string; file: string | null; mancanti: number; errore: string | null } | null;
+  /** Ultimo backup completo. */
+  riuscitoIl: Date | null;
+  /** Nessun backup completo da più di 36 ore: se il worker è acceso ne fa uno ogni notte. */
+  inRitardo: boolean;
+};
+
+/** Esito degli ultimi backup notturni, scritto dal worker in `audit_log`. */
+export async function statoBackup(db: Db, adesso = new Date()): Promise<StatoBackup> {
+  type Copie = { mancanti?: string[] };
+  const righe = await db.query<{ creato_il: Date; dettagli: { esito?: string; file?: string; errore?: string; copie?: { file?: Copie; scorm?: Copie } } }>(
+    `(SELECT creato_il, dettagli, id FROM audit_log WHERE azione = 'backup_notturno' ORDER BY id DESC LIMIT 1)
+     UNION
+     (SELECT creato_il, dettagli, id FROM audit_log WHERE azione = 'backup_notturno' AND dettagli->>'esito' = 'riuscito' ORDER BY id DESC LIMIT 1)
+     ORDER BY id DESC`,
+  );
+  const [ultimo] = righe;
+  const riuscitoIl = righe.find((r) => r.dettagli.esito === "riuscito")?.creato_il ?? null;
+  const copie = ultimo?.dettagli.copie;
+  return {
+    ultimo: ultimo
+      ? {
+          quando: ultimo.creato_il,
+          esito: ultimo.dettagli.esito ?? "",
+          file: ultimo.dettagli.file ?? null,
+          mancanti: (copie?.file?.mancanti?.length ?? 0) + (copie?.scorm?.mancanti?.length ?? 0),
+          errore: ultimo.dettagli.errore ?? null,
+        }
+      : null,
+    riuscitoIl,
+    inRitardo: riuscitoIl === null || adesso.getTime() - riuscitoIl.getTime() > 36 * 3600_000,
+  };
 }

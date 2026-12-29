@@ -1,7 +1,9 @@
 // File dei pacchetti SCORM per l'allievo che li segue. Docenti, amministratori e
-// ispettori usano l'anteprima isolata (app/anteprima-scorm).
+// ispettori usano l'anteprima isolata (app/anteprima-scorm). Con un'origine
+// separata configurata gli allievi passano da app/scorm-esterno e questa si chiude.
 import { getDb } from "@/lib/dominio";
 import { FORMATO_CODICE_PACCHETTO, nonTrovato, servi } from "@/lib/contenuti-scorm";
+import { leggiOrigineScorm } from "@/lib/origine-scorm";
 import { leggiSessione } from "@/lib/sessione";
 
 export async function GET(
@@ -11,6 +13,7 @@ export async function GET(
   const sessione = await leggiSessione();
   if (!sessione) return new Response("Non autenticato", { status: 401 });
 
+  if (leggiOrigineScorm().config) return nonTrovato();
   const { pacchettoId, percorso } = await params;
   if (!FORMATO_CODICE_PACCHETTO.test(pacchettoId) || sessione.ruolo !== "allievo") return nonTrovato();
 
@@ -21,5 +24,5 @@ export async function GET(
                                    WHERE e.corso_id = p.corso_id AND i.allievo_id = $2)`,
     [pacchettoId, sessione.id],
   );
-  return pacchetto ? servi(pacchetto.cartella, percorso, false) : nonTrovato();
+  return pacchetto ? servi(pacchetto.cartella, percorso, "aula") : nonTrovato();
 }

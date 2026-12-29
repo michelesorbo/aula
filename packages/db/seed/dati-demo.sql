@@ -79,19 +79,33 @@ INSERT INTO presenze_live (sessione_live_id, utente_esterno_id, tipo, avvenuto_i
   ('SES-DEMO-003-01', 'ALL-0001', 'uscita',   '2026-12-04 12:00+01', 'bbb'),
   ('SES-DEMO-003-01', 'DOC-0001', 'uscita',   '2026-12-04 12:05+01', 'bbb');
 
--- Il pacchetto demo è già estratto nel repository.
+-- I pacchetti demo sono già estratti nel repository.
 INSERT INTO pacchetti_scorm (id, corso_id, titolo, versione, sco, cartella, importato_il) VALUES
   ('PKG-DEMO-001', 'CRS-DEMO-001', 'Password e autenticazione', '1.2',
    '[{"id": "RES-1", "titolo": "Password e autenticazione", "href": "index.html"}]',
-   'fixtures/scorm/demo-sicurezza', '2026-11-12 10:00+01');
+   'fixtures/scorm/demo-sicurezza', '2026-11-12 10:00+01'),
+  ('PKG-DEMO-002', 'CRS-DEMO-002', 'Gestire le obiezioni', '1.2',
+   '[{"id": "RES-1", "titolo": "Gestire le obiezioni", "href": "index.html"}]',
+   'fixtures/scorm/demo-vendita', '2026-11-20 10:00+01'),
+  -- Corso calabrese: serve a provare la conferma della presenza (CAL-03).
+  ('PKG-DEMO-003', 'CRS-DEMO-003', 'Il bilancio in breve', '1.2',
+   '[{"id": "RES-1", "titolo": "Il bilancio in breve", "href": "index.html"}]',
+   'fixtures/scorm/demo-contabilita', '2026-11-27 10:00+01');
 
+-- CAM-06 (Campania): la lezione con PKG-DEMO-002 è calendarizzata il 23/11 (vedi
+-- dati-demo-lms.sql), quindi va fruita entro le 24:00 del 30/11. Carla la segue
+-- il 1/12, fuori termine; Bruno non la apre. La fruizione di Carla è prima del suo
+-- ultimo accesso (2/12), così resta "inattiva da 7 giorni" alla data di riferimento.
 INSERT INTO tentativi_scorm (id, pacchetto_id, allievo_id, edizione_id, stato, punteggio, cmi, iniziato_il, aggiornato_il) VALUES
   ('7a1c0000-0000-4000-8000-000000000001', 'PKG-DEMO-001', 'ALL-0001', 'EDZ-DEMO-001-A', 'superato', 90,
    '{"core": {"lesson_status": "passed", "score": {"raw": "90", "min": "0", "max": "100"}, "total_time": "00:18:30"}}',
    '2026-12-05 18:02+01', '2026-12-05 18:20+01'),
   ('7a1c0000-0000-4000-8000-000000000002', 'PKG-DEMO-001', 'ALL-0002', 'EDZ-DEMO-001-A', 'in_corso', NULL,
    '{"core": {"lesson_status": "incomplete", "lesson_location": "pagina-2", "total_time": "00:06:10"}, "suspend_data": "pagina=2"}',
-   '2026-11-20 21:00+01', '2026-11-20 21:06+01');
+   '2026-11-20 21:00+01', '2026-11-20 21:06+01'),
+  ('7a1c0000-0000-4000-8000-000000000003', 'PKG-DEMO-002', 'ALL-0003', 'EDZ-DEMO-002-A', 'completato', NULL,
+   '{"core": {"lesson_status": "completed", "total_time": "00:24:00"}}',
+   '2026-12-01 21:10+01', '2026-12-01 21:34+01');
 
 INSERT INTO eventi_fruizione (allievo_id, edizione_id, tentativo_id, tipo, avvenuto_il, dettagli) VALUES
   ('ALL-0002', 'EDZ-DEMO-001-A', '7a1c0000-0000-4000-8000-000000000002', 'avvio_sco',    '2026-11-20 21:00+01', '{}'),
@@ -102,7 +116,10 @@ INSERT INTO eventi_fruizione (allievo_id, edizione_id, tentativo_id, tipo, avven
   ('ALL-0001', 'EDZ-DEMO-001-A', '7a1c0000-0000-4000-8000-000000000001', 'avvio_sco',    '2026-12-05 18:02+01', '{}'),
   ('ALL-0001', 'EDZ-DEMO-001-A', '7a1c0000-0000-4000-8000-000000000001', 'commit_scorm', '2026-12-05 18:10+01', '{"stato": "in_corso"}'),
   ('ALL-0001', 'EDZ-DEMO-001-A', '7a1c0000-0000-4000-8000-000000000001', 'commit_scorm', '2026-12-05 18:20+01', '{"stato": "superato", "punteggio": 90}'),
-  ('ALL-0001', 'EDZ-DEMO-001-A', '7a1c0000-0000-4000-8000-000000000001', 'test_svolto',  '2026-12-05 18:20+01', '{"origine": "scorm", "pacchettoId": "PKG-DEMO-001"}');
+  ('ALL-0001', 'EDZ-DEMO-001-A', '7a1c0000-0000-4000-8000-000000000001', 'test_svolto',  '2026-12-05 18:20+01', '{"origine": "scorm", "pacchettoId": "PKG-DEMO-001"}'),
+  ('ALL-0003', 'EDZ-DEMO-002-A', '7a1c0000-0000-4000-8000-000000000003', 'avvio_sco',    '2026-12-01 21:10+01', '{}'),
+  ('ALL-0003', 'EDZ-DEMO-002-A', '7a1c0000-0000-4000-8000-000000000003', 'commit_scorm', '2026-12-01 21:22+01', '{"stato": "in_corso"}'),
+  ('ALL-0003', 'EDZ-DEMO-002-A', '7a1c0000-0000-4000-8000-000000000003', 'commit_scorm', '2026-12-01 21:34+01', '{"stato": "completato"}');
 
 INSERT INTO audit_log (attore, azione, dettagli) VALUES
   ('sistema', 'caricamento_dati_demo', '{"file": "packages/db/seed/dati-demo.sql"}');

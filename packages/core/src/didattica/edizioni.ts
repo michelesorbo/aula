@@ -150,6 +150,46 @@ export async function eliminaSessioneLive(id: string, attore: string, db: Db): P
   await registraAudit(db, attore, "elimina_lezione_live", { sessioneId: id, edizioneId: riga.edizione_id, titolo: riga.titolo });
 }
 
+/**
+ * Date delle attività online di un'edizione (CAM-06). `giorno` nullo toglie la
+ * data. Valgono solo le lezioni del corso dell'edizione.
+ */
+export async function salvaCalendarioAsincrono(
+  edizioneId: string,
+  voci: ReadonlyArray<{ lezioneId: string; giorno: string | null }>,
+  attore: string,
+  db: Db,
+): Promise<number> {
+  return db.transazione(async (tx) => {
+    const [e] = await tx.query<{ data_inizio: string; data_fine: string }>("SELECT data_inizio::text, data_fine::text FROM edizioni WHERE id = $1 FOR UPDATE", [edizioneId]);
+    if (!e) throw new ErroreUtente("Edizione non trovata.");
+    const cambi: Array<{ lezioneId: string; prima: string | null; dopo: string | null }> = [];
+    for (const { lezioneId, giorno } of voci) {
+      if (giorno !== null && (giorno < e.data_inizio || giorno > e.data_fine)) throw new ErroreUtente("Le date devono stare dentro quelle dell'edizione.");
+      const [lezione] = await tx.query<{ prima: string | null }>(
+        `SELECT (SELECT k.calendarizzato_il::text FROM calendario_asincrono k WHERE k.edizione_id = e.id AND k.lezione_id = l.id) AS prima
+           FROM lezioni l JOIN moduli m ON m.id = l.modulo_id JOIN edizioni e ON e.corso_id = m.corso_id
+          WHERE l.id = $1 AND e.id = $2`,
+        [lezioneId, edizioneId],
+      );
+      if (!lezione) throw new ErroreUtente("Lezione non trovata.");
+      if (lezione.prima === giorno) continue;
+      if (giorno === null) await tx.query("DELETE FROM calendario_asincrono WHERE edizione_id = $1 AND lezione_id = $2", [edizioneId, lezioneId]);
+      else {
+        await tx.query(
+          `INSERT INTO calendario_asincrono (edizione_id, lezione_id, calendarizzato_il) VALUES ($1, $2, $3)
+           ON CONFLICT (edizione_id, lezione_id) DO UPDATE SET calendarizzato_il = EXCLUDED.calendarizzato_il`,
+          [edizioneId, lezioneId, giorno],
+        );
+      }
+      cambi.push({ lezioneId, prima: lezione.prima, dopo: giorno });
+    }
+    // Una data spostata cambia gli avvisi del registro: resta scritto chi e come.
+    if (cambi.length > 0) await registraAudit(tx, attore, "calendario_attivita_online", { edizioneId, cambi });
+    return cambi.length;
+  });
+}
+
 // --- Presenze ------------------------------------------------------------------------
 
 type Presenza = { utente_esterno_id: string; tipo: "ingresso" | "uscita" };

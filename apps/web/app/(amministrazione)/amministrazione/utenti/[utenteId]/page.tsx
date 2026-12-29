@@ -3,15 +3,15 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import Modulo from "@/components/Modulo";
 import { Stato, Titolo } from "@/components/Pagina";
-import { getDb } from "@/lib/dominio";
+import { getDb, postaAttiva } from "@/lib/dominio";
 import { data, dataOra, NOMI_RUOLO, STATI_EDIZIONE } from "@/lib/formato";
 import { richiediRuolo, type Ruolo } from "@/lib/sessione";
-import { cambiaStato, invita, modificaUtente } from "../../azioni";
+import { cambiaStato, invita, invitaPerEmail, modificaUtente } from "../../azioni";
 import CampiUtente, { type ValoriUtente } from "../../CampiUtente";
 
 export const metadata: Metadata = { title: "Utente" };
 
-type Riga = ValoriUtente & { id: string; nome: string; ruolo: Ruolo; stato: string; accede: boolean; ultimo_accesso: Date | null; creato_il: Date };
+type Riga = ValoriUtente & { id: string; nome: string; ruolo: Ruolo; stato: string; accede: boolean; verificata: boolean; ultimo_accesso: Date | null; creato_il: Date };
 
 export default async function PaginaUtente({ params, searchParams }: { params: Promise<{ utenteId: string }>; searchParams: Promise<{ nuovo?: string }> }) {
   const sessione = await richiediRuolo("amministratore");
@@ -19,7 +19,7 @@ export default async function PaginaUtente({ params, searchParams }: { params: P
   const { nuovo } = await searchParams;
   const db = await getDb();
   const [utente] = await db.query<Riga>(
-    `SELECT u.id, u.nome, u.email, u.ruolo, u.stato, u.password_hash IS NOT NULL AS accede, u.ultimo_accesso, u.creato_il, u.ambito_regione,
+    `SELECT u.id, u.nome, u.email, u.ruolo, u.stato, u.password_hash IS NOT NULL AS accede, u.email_verificata_il IS NOT NULL AS verificata, u.ultimo_accesso, u.creato_il, u.ambito_regione,
             u.valido_fino::text, a.codice_fiscale, a.data_nascita::text, a.luogo_nascita, a.telefono
        FROM utenti u LEFT JOIN allievi a ON a.id = u.id WHERE u.id = $1`,
     [utenteId],
@@ -37,7 +37,7 @@ export default async function PaginaUtente({ params, searchParams }: { params: P
       <Titolo titolo={utente.nome} sotto={`${NOMI_RUOLO[utente.ruolo]} · ${utente.id} · creato il ${data(utente.creato_il)}`} briciole={[["Utenti", "/amministrazione/utenti"]]}>
         {!attivo && <Stato stato="sospeso" testo="Sospeso" />}
       </Titolo>
-      {nuovo && !utente.accede && <p className="messaggio ok">Utente creato. Ora genera il link di primo accesso e mandaglielo.</p>}
+      {nuovo && !utente.accede && <p className="messaggio ok">Utente creato. Ora manda il link di primo accesso.</p>}
       <div className="colonne" style={{ marginTop: "1rem" }}>
         <div className="pila">
           <section className="scheda">
@@ -72,6 +72,12 @@ export default async function PaginaUtente({ params, searchParams }: { params: P
               {utente.accede ? "Ha già scelto una password." : "Non ha ancora una password."}{" "}
               {utente.ultimo_accesso ? `Ultimo accesso: ${dataOra(utente.ultimo_accesso)}.` : "Non è mai entrato."}
             </p>
+            {postaAttiva() && attivo && (
+              <>
+                <p className="nota">Indirizzo email {utente.verificata ? "confermato" : "non ancora confermato"}.</p>
+                <Modulo azione={invitaPerEmail} invio={utente.accede ? "Manda per email il link per cambiare password" : "Manda per email il link di primo accesso"} valori={{ utenteId }} />
+              </>
+            )}
             <Modulo azione={invita} invio={utente.accede ? "Link per cambiare password" : "Crea link di primo accesso"} valori={{ utenteId }} stile="secondario" />
           </section>
           {utente.id !== sessione.id && (

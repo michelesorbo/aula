@@ -25,6 +25,12 @@ export function cartellaPacchetti(): string {
   return path.resolve(radiceProgetto(), process.env.CARTELLA_SCORM || ".aula/scorm");
 }
 
+/** Percorso da salvare nel database: relativo alla radice del repository, se possibile. */
+export function percorsoPacchetto(cartella: string): string {
+  const relativo = path.relative(radiceProgetto(), cartella);
+  return relativo.startsWith("..") || path.isAbsolute(relativo) ? cartella : relativo;
+}
+
 export async function importaPacchettoScorm(dati: DatiImportazione, db: Db) {
   if (!FORMATO_PACCHETTO.test(dati.pacchettoId)) throw new Error(`Codice pacchetto non valido: ${dati.pacchettoId}`);
   const [corso] = await db.query("SELECT 1 FROM corsi WHERE id = $1", [dati.corsoId]);
@@ -42,10 +48,7 @@ export async function importaPacchettoScorm(dati: DatiImportazione, db: Db) {
     throw errore;
   }
 
-  // Nel database il percorso è relativo alla radice del repository, se possibile.
-  const relativo = path.relative(radiceProgetto(), destinazione);
-  const cartella = relativo.startsWith("..") || path.isAbsolute(relativo) ? destinazione : relativo;
-
+  const cartella = percorsoPacchetto(destinazione);
   await db.transazione(async (tx) => {
     await tx.query(
       `INSERT INTO pacchetti_scorm (id, corso_id, titolo, versione, sco, cartella)

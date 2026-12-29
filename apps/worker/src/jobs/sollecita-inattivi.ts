@@ -1,7 +1,7 @@
 // Job: prepara i solleciti per gli allievi inattivi. Non invia messaggi: li
 // registra in `audit_log` perché il tutor umano li veda e decida (PIE-02:
-// il monitoraggio automatico è un supporto, non un sostituto). L'invio di
-// email andrebbe aggiunto con un servizio configurato apposta.
+// il monitoraggio automatico è un supporto, non un sostituto). Il promemoria
+// parte dal pannello, quando lo decide una persona (posta/solleciti.ts).
 import { allieviInattivi } from "../../../../packages/core/src/formazione/consultazioni.ts";
 import type { Db } from "../../../../packages/db/src/client.ts";
 

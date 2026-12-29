@@ -5,6 +5,7 @@ import { ErroreUtente } from "../identita/utenti.ts";
 import { registraAudit } from "../registro.ts";
 import { leggiQuiz } from "./corsi.ts";
 import { correggi, mescola, type Domanda } from "./domande.ts";
+import { accessoVerificaFinale } from "./verifica-finale.ts";
 
 export type StatoTentativoQuiz = "in_corso" | "da_correggere" | "superato" | "non_superato";
 export type TentativoQuiz = {
@@ -59,6 +60,12 @@ export async function avviaTentativo(quizId: string, allievoId: string, edizione
     if (quiz.tipo === "verifica_finale" && svolti.some((t) => t.stato === "superato")) throw new ErroreUtente("Hai già superato questa verifica.");
     if (quiz.tentativi_massimi !== null && svolti.length >= quiz.tentativi_massimi) {
       throw new ErroreUtente("Hai usato tutti i tentativi disponibili: rivolgiti al docente.");
+    }
+    if (quiz.tipo === "verifica_finale") {
+      const accesso = await accessoVerificaFinale(edizioneId, allievoId, tx);
+      if (accesso && !accesso.ammesso) {
+        throw new ErroreUtente(`Per la verifica finale serve almeno il ${accesso.soglia}% di frequenza: finora risulta il ${accesso.frequenza}%.`);
+      }
     }
     let domande = quiz.domande_estratte !== null && quiz.domande_estratte < quiz.domande.length
       ? mescola(quiz.domande).slice(0, quiz.domande_estratte)

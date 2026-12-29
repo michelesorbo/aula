@@ -127,8 +127,9 @@ docker compose down -v
 | Comando | Cosa avvia | Serve PostgreSQL? |
 | --- | --- | --- |
 | `npm run dev` | app web in sviluppo su http://localhost:3000 | no |
-| `npm run worker` | job in background: chiude le dirette ogni 15 minuti, prepara i report alle 1:30, registra i solleciti alle 9 dei giorni feriali | sì |
+| `npm run worker` | job in background: chiude le dirette ogni 15 minuti, prepara i report alle 1:30, fa il backup alle 3:30, registra gli allievi fermi alle 9 dei giorni feriali, spedisce le email ogni minuto | sì |
 | `npm run accoda -w @aula/worker -- --subito <job> '<json>'` | esegue un job una volta, subito | no |
+| `npm run ripristina -w @aula/worker -- <file>` | ripristina un backup in un database vuoto | sì |
 | `npm run mcp` | server MCP "formazione" su stdio, usato da Claude Code tramite `.mcp.json` | no |
 | `npm run db:prepara` | migrazioni e dati demo su `DATABASE_URL` | sì |
 | `npm run admin:crea -- "Nome Cognome" email` | primo amministratore di un database senza dati demo | sì |

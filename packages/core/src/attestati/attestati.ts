@@ -4,6 +4,8 @@
 import { randomBytes } from "node:crypto";
 import type { Db } from "../../../db/src/client.ts";
 import { percorsoAllievo } from "../didattica/progressi.ts";
+import { presaVisione } from "../didattica/scheda-corso.ts";
+import { percentualeFrequenza } from "../didattica/verifica-finale.ts";
 import { generaReportFrequenza, totaliReport } from "../frequenza/report.ts";
 import { ErroreUtente } from "../identita/utenti.ts";
 import { leggiImpostazioni, notifica, registraAudit, type Ente } from "../registro.ts";
@@ -12,12 +14,12 @@ import { layoutDaEmettere, type LayoutEmesso } from "./gestione-layout.ts";
 export type Requisito = { nome: string; soddisfatto: boolean; dettaglio: string; bloccante: boolean };
 
 type RigaEdizione = {
-  corso_id: string; corso: string; riferimento_normativo: string; ore_totali: number; modalita: string; soglia_frequenza: number;
+  corso_id: string; corso: string; riferimento_normativo: string; ore_totali: number; modalita: string; soglia_frequenza: number; presa_visione: boolean;
   data_inizio: string; data_fine: string; allievo: string; codice_fiscale: string | null; data_nascita: string | null; luogo_nascita: string | null;
 };
 
 const SQL_EDIZIONE = `
-  SELECT c.id AS corso_id, c.titolo AS corso, c.riferimento_normativo, c.ore_totali, c.modalita, c.soglia_frequenza,
+  SELECT c.id AS corso_id, c.titolo AS corso, c.riferimento_normativo, c.ore_totali, c.modalita, c.soglia_frequenza, c.presa_visione,
          e.data_inizio::text, e.data_fine::text, a.nome AS allievo, a.codice_fiscale, a.data_nascita::text, a.luogo_nascita
     FROM iscrizioni i JOIN edizioni e ON e.id = i.edizione_id JOIN corsi c ON c.id = e.corso_id JOIN allievi a ON a.id = i.allievo_id
    WHERE i.edizione_id = $1 AND i.allievo_id = $2`;
@@ -27,7 +29,7 @@ export async function requisitiAttestato(edizioneId: string, allievoId: string, 
   const [dati] = await db.query<RigaEdizione>(SQL_EDIZIONE, [edizioneId, allievoId]);
   if (!dati) throw new ErroreUtente("L'allievo non è iscritto a questa edizione.");
   const minuti = totaliReport(await generaReportFrequenza(edizioneId, allievoId, db)).totale;
-  const percentuale = Math.floor((minuti / (dati.ore_totali * 60)) * 100);
+  const percentuale = percentualeFrequenza(minuti, dati.ore_totali);
   const percorso = await percorsoAllievo(dati.corso_id, edizioneId, allievoId, db);
   const verifiche = await db.query<{ titolo: string; superata: boolean }>(
     `SELECT l.titolo, EXISTS (SELECT 1 FROM tentativi_quiz t WHERE t.quiz_id = q.id AND t.allievo_id = $3 AND t.edizione_id = $2 AND t.stato = 'superato') AS superata
@@ -35,6 +37,7 @@ export async function requisitiAttestato(edizioneId: string, allievoId: string, 
       WHERE m.corso_id = $1 AND l.pubblicata AND q.tipo = 'verifica_finale'`,
     [dati.corso_id, edizioneId, allievoId],
   );
+  const letta = dati.presa_visione ? await presaVisione(edizioneId, allievoId, db) : null;
   const [gradimento] = await db.query("SELECT 1 FROM gradimento_compilato WHERE edizione_id = $1 AND allievo_id = $2", [edizioneId, allievoId]);
 
   return [
@@ -62,6 +65,9 @@ export async function requisitiAttestato(edizioneId: string, allievoId: string, 
       dettaglio: dati.codice_fiscale ? "presente in anagrafica" : "manca in anagrafica",
       bloccante: true,
     },
+    ...(dati.presa_visione
+      ? [{ nome: "Scheda del corso", soddisfatto: letta !== null, dettaglio: letta ? "letta e confermata" : "da leggere e confermare (non blocca l'emissione)", bloccante: false }]
+      : []),
     {
       nome: "Questionario di gradimento",
       soddisfatto: gradimento !== undefined,

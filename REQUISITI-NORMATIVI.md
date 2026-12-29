@@ -23,11 +23,11 @@ https://www.regione.calabria.it/wp-content/uploads/2022/04/dgr-n.-133_2022.pdf
 | --- | --- | --- | --- |
 | CAL-01 | Asincrona: tracciamento dell'erogazione e report di fruizione. Sincrona: autenticazione, tracciamento della presenza di docenti e discenti, registro presenze online | All. 2, art. 4 | `presenze_live`, `eventi_fruizione` |
 | CAL-02 | Tracciamento per singolo allievo: identità, data, tempo di collegamento, oggetti visti, test | All. 2, art. 4 | `eventi_fruizione`, `tentativi_scorm` |
-| CAL-03 | Limite giornaliero di 8 ore; pausa di 15 minuti ogni 120; pop-up di verifica della presenza; help desk | All. 2, art. 4 | regole in `regioni/calabria.ts` |
+| CAL-03 | Limite giornaliero di 8 ore; pausa di 15 minuti ogni 120; pop-up di verifica della presenza; help desk | All. 2, art. 4 | regole in `regioni/calabria.ts`; avvisi nel registro; conferma di presenza in lezioni e SCORM; Assistenza |
 | CAL-04 | Report di collegamento per utente con giorno, fascia oraria e durata | All. 2, art. 4 | `generaReportFrequenza` |
 | CAL-05 | Accesso riservato in sola visione per l'Amministrazione; link e credenziali all'ufficio controlli | All. 2, artt. 4, 7, 11 | ruolo "ispettore" in sola lettura |
 | CAL-06 | Oggetti didattici compatibili AICC o SCORM; componenti LMS, CMS, repository | All. 2, art. 6 | `pacchetti_scorm` |
-| CAL-07 | Verifica dell'identità all'accesso; tracciato stampabile; report PDF di fine corso; backup notturno | All. 2, art. 6 | autenticazione, report, operazioni |
+| CAL-07 | Verifica dell'identità all'accesso; tracciato stampabile; report PDF di fine corso; backup notturno | All. 2, art. 6 | accesso personale; registro stampabile; `registro/pdf`; job `backup-notturno` |
 | CAL-08 | Corsi autofinanziati: fornire alla Regione link e credenziali della piattaforma FAD, se autorizzata | D.D.G. 8361 dell'11.8.2021, All. A, art. 5 c. 8 | come CAL-05 |
 
 Da validare: (a) nel testo della DGR 133/2022 compare anche un "20%" che sembra
@@ -47,12 +47,12 @@ https://burc.regione.campania.it/eBurcWeb/directServlet?DOCUMENT_ID=127895&ATTAC
 | ID | Requisito (sintesi) | Punto | Impatto su Aula |
 | --- | --- | --- | --- |
 | CAM-01 | DaD = sincrona in videoconferenza; FaD = asincrona | Manuale operativo, art. 14 c. 1 | due tipi di attività |
-| CAM-02 | Tracciare la presenza di docenti, allievi e tutor: log-in, effettività della connessione, attività, interattività. Report giornalieri automatici, conservati almeno tre mesi dalla fine dell'attività | art. 14 c. 3 | `presenze_live`, `report_frequenza` |
+| CAM-02 | Tracciare la presenza di docenti, allievi e tutor: log-in, effettività della connessione, attività, interattività. Report giornalieri automatici, conservati almeno tre mesi dalla fine dell'attività | art. 14 c. 3 | `presenze_live`, `report_frequenza` in sola aggiunta |
 | CAM-03 | Prima dell'avvio: link e credenziali per l'accesso remoto dell'Amministrazione e relazione sulle modalità (tracking, report) | art. 7 cc. 7-9 | ruolo "ispettore" |
 | CAM-04 | Report FaD per utente: giorno, fascia oraria, durata di ogni collegamento, attività svolta; da caricare su SILF entro 5 giorni | art. 12 c. 2 | `generaReportFrequenza` |
 | CAM-05 | Assenze registrate entro 30 minuti (mancato ingresso) o 15 minuti (uscita anticipata) | artt. 12 e 15 | `calcolaMinutiPresenza` |
-| CAM-06 | Fruizione asincrona entro le 24:00 del settimo giorno dalla calendarizzazione | art. 8 c. 7 | `regioni/campania.ts` |
-| CAM-07 | Corsi FSE+: FAD al massimo 40% delle ore; piattaforma sotto controllo di un tutor; tempi di utilizzo registrati, log-file disponibili alla Regione su richiesta; almeno una verifica finale | Linee guida per i beneficiari PR Campania FSE+ 2021-2027, v. 2 (aprile 2024), §2.2.2 | esportazione dei log |
+| CAM-06 | Fruizione asincrona entro le 24:00 del settimo giorno dalla calendarizzazione | art. 8 c. 7 | `calendario_asincrono`; avvisi nel registro |
+| CAM-07 | Corsi FSE+: FAD al massimo 40% delle ore; piattaforma sotto controllo di un tutor; tempi di utilizzo registrati, log-file disponibili alla Regione su richiesta; almeno una verifica finale | Linee guida per i beneficiari PR Campania FSE+ 2021-2027, v. 2 (aprile 2024), §2.2.2 | `regioni/quote.ts`; esportazione dei log |
 
 Da validare: numero e data del decreto che approva il Manuale operativo (non
 presenti nel testo letto); versione vigente del Manuale; versione vigente delle
@@ -69,8 +69,8 @@ https://www.regione.piemonte.it/governo/bollettino/abbonati/2025/40/attach/dda15
 | --- | --- | --- | --- |
 | PIE-01 | Requisiti essenziali: tracciabilità delle ore erogate ed evidenza di quelle fruite dai singoli allievi | §6.1 | `presenze_live`, `eventi_fruizione` |
 | PIE-02 | Tutoraggio, assistenza e monitoraggio della fruizione, sistematici | §6.1 | tutor AI e `allievi_inattivi` come supporto, non come sostituto |
-| PIE-03 | Non regolamentate: FAD fino al 50% delle ore teoriche, solo sincrona | §6.1 | `regioni/piemonte.ts` |
-| PIE-04 | Regolamentate: di norma 50% della teoria (40% sincrona, 10% asincrona), salvo disciplina del profilo | §6.2 | `regioni/piemonte.ts` |
+| PIE-03 | Non regolamentate: FAD fino al 50% delle ore teoriche, solo sincrona | §6.1 | `regioni/piemonte.ts`, `regioni/quote.ts` |
+| PIE-04 | Regolamentate: di norma 50% della teoria (40% sincrona, 10% asincrona), salvo disciplina del profilo | §6.2 | `regioni/piemonte.ts`, `regioni/quote.ts` |
 | PIE-05 | Accreditamento specifico per la tipologia FAD | §6.1 | fuori dal software |
 
 Da validare: la D.D. 554/2025 non precisa quali log o report produrre. La
@@ -91,26 +91,42 @@ fonti.
 | --- | --- | --- | --- | --- |
 | ASR-01 | Certificare svolgimento, completamento, durata e verifiche per unità didattica | parte IV, 3.3.2 | `progressi_lezioni`, `eventi_fruizione` | |
 | ASR-02 | Corsi conformi a SCORM o equivalente | parte IV, 3.3.2 | generatore e lettore SCORM | |
-| ASR-03 | Frequenza di almeno il 90% per la verifica finale | parte I, 3 e) | soglia per corso, controllata all'emissione dell'attestato | non blocca l'avvio della verifica |
+| ASR-03 | Frequenza di almeno il 90% per la verifica finale | parte I, 3 e) | soglia per corso, controllata all'emissione dell'attestato; `verifica_con_frequenza` blocca l'avvio della verifica | il blocco si attiva corso per corso |
 | ASR-04 | Almeno 30 domande (10 negli aggiornamenti), 3 alternative, soglia 70% | parte IV, 6 | avvisi nell'editor | avvisi, non blocchi |
 | ASR-05 | Contenuto dell'attestato | parte I, 6 | `attestati`; un layout si può usare solo se ha i contenuti obbligatori | firma a mano sulla stampa |
-| ASR-06 | Verbale della verifica e fascicolo conservato 10 anni | parte I, 5 e 7 | registro dell'edizione, stampabile | manca il verbale; la conservazione dipende dai backup |
+| ASR-06 | Verbale della verifica e fascicolo conservato 10 anni | parte I, 5 e 7 | verbale in PDF dall'edizione; registro | contenuto del verbale da confrontare con l'Accordo; firma a mano; la conservazione dipende dai backup |
 | ASR-07 | Gradimento anonimo | parte IV, 5 | `risposte_gradimento` | risultati da 3 risposte in su |
-| ASR-08 | Scheda progettuale con presa visione | parte IV, 3.3.4 | obiettivi e programma nella pagina del corso | manca la presa visione per corso |
+| ASR-08 | Scheda progettuale con presa visione | parte IV, 3.3.4 | scheda del corso; `prese_visione` con la copia della scheda letta | si attiva corso per corso; non blocca le lezioni |
 | ASR-09 | Niente social login; consenso archiviato | parte IV, 3.2.3 | `consensi`, con versione e data | testi dell'ente da scrivere |
 | PIE-06 | Piattaforma e link a calendario per ogni lezione in FAD | Piemonte, D.D. 351 del 18.6.2025 | `sessioni_live` | un link mancante non blocca la creazione |
 
 Novità sui requisiti già elencati:
 
 - **CAL-03**: la conferma periodica di presenza c'è per lezioni, compiti ed
-  esercizi di Aula. Non c'è dentro i contenuti SCORM.
+  esercizi di Aula e, dal 29 dicembre 2026, per i contenuti SCORM
+  dei corsi in Calabria: compare ogni 15 minuti, con 2 minuti per rispondere. Se la
+  richiesta non arriva al server, il tempo si ferma comunque dopo 17 minuti. L'atto
+  non fissa questi tempi: **da validare.**
 - **CAL-05, CAM-03**: l'ispettore ha un account proprio, limitabile per regione e
   con scadenza. Le consultazioni finiscono in `audit_log`.
-- **CAL-07**: accesso con email e password personale. Verifica dell'identità e
-  backup restano a carico dell'ente.
+- **CAL-07**: accesso con email e password personale. La verifica
+  dell'identità resta a carico dell'ente, come la copia dei backup fuori sede.
 - **Calcolo del tempo asincrono**: le lezioni di Aula entrano nel report di
   frequenza. Tra due segnali di attività si contano al massimo 3 minuti; per gli
   SCORM resta il limite precedente di 30. **Da validare.**
+- **CAL-04, CAM-04**: due attività aperte insieme (una lezione online durante una
+  diretta) restano entrambe nel report con la loro durata, ma nei totali quei minuti
+  contano una volta sola, a favore della diretta. **Da validare.**
+
+Novità del 29 dicembre 2026:
+
+- **COM-01, PIE-03, PIE-04, CAM-07**: calendario e registro confrontano le ore
+  previste a distanza con la quota della regione. Per Calabria e Piemonte servono le
+  ore di teoria del corso: se mancano, il controllo non si fa e Aula lo scrive.
+- **CAM-02**: i report giornalieri non si possono modificare né cancellare. Quando
+  eliminarli, passato il periodo minimo, lo deve decidere l'ente (domanda 3).
+- **CAM-06**: il docente indica la data di ogni attività online; chi non la completa
+  entro il settimo giorno compare negli avvisi del registro.
 
 ## Domande per l'ufficio accreditamento
 

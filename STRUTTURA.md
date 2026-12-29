@@ -346,3 +346,122 @@ layout e nessun attestato li usa più.
 | `apps/web/components/EditorLayout.tsx` | editor: trascinamento, frecce, loghi, campi personalizzati |
 | `apps/web/components/FoglioAttestato.tsx`, `SchedaLayout.tsx` | foglio, uguale in miniatura, a schermo e in stampa; scheda con i comandi |
 | `apps/web/lib/attestati.ts` | `valoriAttestato`: i dati dell'attestato da scrivere sul foglio |
+
+### Avvisi regionali, quote FAD e conservazione (`0007`, `0010`)
+
+Restano **avvisi**, mai giudizi di conformità: le regole sono in bozza.
+
+| Tabella | Novità |
+| --- | --- |
+| `calendario_asincrono` | data di un'attività online per edizione (CAM-06) |
+| `corsi` | `ore_teoria`: base delle quote FAD di Calabria e Piemonte. Vuota = controllo non fatto |
+| `report_frequenza` | sola aggiunta, imposta dal database (CAM-02) |
+
+| File | Cosa contiene |
+| --- | --- |
+| `packages/core/src/regioni/index.ts` | `avvisiFrequenza` (anche pausa CAL-03 e settimo giorno CAM-06), `conservazioneMinima` |
+| `packages/core/src/regioni/quote.ts` | `quotaFadEdizione`, `avvisiQuotaFad` (COM-01, PIE-03, PIE-04, CAM-07) |
+| `packages/core/src/formazione/consultazioni.ts` | `calendarioAsincrono` |
+| `packages/core/src/didattica/edizioni.ts` | `salvaCalendarioAsincrono` |
+| `apps/web/components/QuoteFad.tsx` | ore previste e avvisi sulle quote, in calendario e registro |
+| `apps/web/app/api/esporta/[tipo]/route.ts` | tipo `archivio`: report giornalieri in CSV |
+| `packages/core/test/avvisi.test.ts` | test |
+
+### Conferma di presenza negli SCORM (`0008_verifica_presenza_scorm.sql`)
+
+`eventi_fruizione` accetta `verifica_presenza_mostrata`, `_confermata` e `_mancata`.
+Finché manca la conferma il tempo non si conta: lo decide il server, non il browser.
+
+| File | Cosa contiene |
+| --- | --- |
+| `packages/core/src/scorm/verifica-presenza.ts` | `impostazioniVerifica`, `verificaAperta`, `registraVerificaPresenza`, `secondiSenzaConferma` |
+| `packages/core/src/frequenza/report.ts` | toglie il tempo in attesa di conferma, lo ferma se la richiesta non arriva mai; `minutiContati` e `minutiSovrapposti` per le attività aperte insieme |
+| `apps/web/app/api/scorm/[tentativoId]/presenza/route.ts` | riceve richieste e conferme |
+| `apps/web/components/ConfermaPresenza.tsx`, `VerificaPresenza.tsx` | finestra "Sei ancora qui?", comune a lezioni e SCORM |
+| `fixtures/scorm/demo-contabilita/`, `demo-vendita/` | pacchetti dimostrativi per Calabria e Campania |
+
+### Registro in PDF, verbale e scheda del corso (`0009_verifica_finale_e_scheda.sql`)
+
+| Tabella | Novità |
+| --- | --- |
+| `corsi` | `verifica_con_frequenza` (ASR-03) e `presa_visione` (ASR-08), spente all'inizio |
+| `prese_visione` | una per iscrizione, con la copia della scheda letta. Sola aggiunta |
+
+| File | Cosa contiene |
+| --- | --- |
+| `packages/core/src/didattica/registro-edizione.ts` | `registroEdizione`: dati comuni a pagina e PDF |
+| `packages/core/src/didattica/scheda-corso.ts` | `schedaCorso`, `presaVisione`, `confermaPresaVisione` |
+| `packages/core/src/didattica/verifica-finale.ts` | `percentualeFrequenza`, `accessoVerificaFinale`, `verbaleVerifica` |
+| `apps/web/lib/pdf.ts` | impaginazione comune: titoli, tabelle, numeri di pagina |
+| `apps/web/lib/pdf-registro.ts`, `pdf-verbale.ts` | report di fine corso (CAL-07) e verbale (ASR-06) |
+| `apps/web/app/(docente)/edizioni/[edizioneId]/registro/pdf/route.ts` | report dell'edizione, o di un allievo con `?allievo=` |
+| `apps/web/app/(docente)/edizioni/[edizioneId]/verbale/route.ts` | verbale della verifica finale |
+| `apps/web/app/(allievo)/corsi/[corsoId]/scheda/` | scheda del corso e presa visione |
+| `packages/core/test/requisiti-corso.test.ts`, `apps/web/test/verbale.test.ts` | test |
+
+### Backup notturno
+
+| File | Cosa contiene |
+| --- | --- |
+| `apps/worker/src/jobs/backup-notturno.ts` | job delle 3:30: `backupNotturno`, `verificaCartellaBackup`, `leggiBackup`, `ripristinaBackup`, `riallineaPacchetti`. Formato `aula-backup/2`: una riga JSON per blocco di record |
+| `packages/core/src/registro.ts` | `statoBackup`: ultimo esito, mostrato in Impostazioni |
+| `apps/worker/src/ripristina.ts` | comando `npm run ripristina -w @aula/worker -- <file>` |
+| `packages/core/src/file-caricati.ts` | `cartellaFile`: dove stanno i file caricati |
+| `apps/worker/test/backup-notturno.test.ts` | test di backup e ripristino |
+
+### Email (`0011_posta.sql`)
+
+L'app mette i messaggi in coda, il worker li spedisce ogni minuto. I link monouso
+nascono alla spedizione e non restano nel database.
+
+| Tabella | Novità |
+| --- | --- |
+| `utenti` | `email_verificata_il` (si azzera se l'indirizzo cambia), `email_notifiche` |
+| `inviti` | `scopo` (`password` o `email`) ed `email` a cui il link è stato spedito |
+| `posta_in_uscita` | tipi `invito`, `conferma_email`, `notifica`, `sollecito`; stati `da_inviare`, `inviata`, `scartata` |
+
+| File | Cosa contiene |
+| --- | --- |
+| `packages/core/src/posta/coda.ts` | `leggiConfigPosta`, `postaAttiva`, `indirizzoDimostrativo`, `accodaPosta`, `accodaNotifiche`, `riepilogoPosta` |
+| `packages/core/src/posta/messaggi.ts` | `componiMessaggio`: testi, solo testo semplice |
+| `packages/core/src/posta/solleciti.ts` | `sollecitaAllievo`: al massimo uno ogni 72 ore |
+| `packages/core/src/identita/utenti.ts` | `mandaInvito`, `mandaConfermaEmail`, `confermaEmail`, `chiediNuovaPassword`. Un link vale solo per l'indirizzo a cui è partito |
+| `apps/worker/src/jobs/invia-posta.ts` | spedizione, nuovi tentativi, scarto dopo 48 ore; `destinatarioRifiutato` distingue un indirizzo inesistente da un server configurato male |
+| `apps/web/lib/richiesta.ts` | `indirizzoClient`: da dove arriva la richiesta, per i limiti ai tentativi |
+| `apps/web/app/password-dimenticata/`, `app/conferma-email/[token]/` | pagine pubbliche |
+| `apps/web/components/AvvisoEmail.tsx` | invito a confermare l'indirizzo |
+| `apps/worker/test/posta.test.ts` | test |
+
+### Origine separata per gli SCORM
+
+Con `AULA_SCORM_URL` il contenuto dei pacchetti gira su un secondo nome host che porta
+alla stessa app, senza sessione: un permesso firmato vale 8 ore e un solo tentativo, e
+decade se l'allievo cambia password, viene sospeso o il corso si chiude.
+Senza la variabile resta tutto sull'indirizzo di Aula.
+
+| File | Cosa contiene |
+| --- | --- |
+| `apps/web/proxy.ts` | il secondo host serve solo `/scorm-esterno/`, Aula mai; rifiuta le modifiche chieste da altri siti |
+| `apps/web/lib/origine-scorm.ts` | `leggiOrigineScorm`, `percorsoAmmesso`, `origineAmmessa` |
+| `apps/web/lib/permessi-firmati.ts` | permessi firmati per anteprime e tentativi (prima in `sessione.ts`) |
+| `apps/web/lib/scorm-tentativo.ts`, `scorm-esterno.ts` | avvio e commit, comuni alle due modalità |
+| `apps/web/app/scorm-esterno/[gettone]/` | `lettore`, `libreria`, `avvio`, `commit`, `file/[...percorso]` |
+| `packages/core/src/scorm/avvio.ts` | `cmiPerAvvio` |
+| `packages/core/src/scorm/lettore-esterno.js` | lettore che gira nel browser sul secondo host |
+| `apps/web/test/origine-scorm.test.ts`, `rotte.test.ts`, `finti/` | test di rotte e azioni, con Next simulato |
+
+### Variabili e dipendenze nuove
+
+| Variabile | Uso |
+| --- | --- |
+| `AULA_VERIFICA_PRESENZA_SECONDI` | accorcia l'intervallo della conferma di presenza negli SCORM, per provarla |
+| `AULA_CARTELLA_BACKUP` | dove scrivere i backup (predefinita `.aula/backup`) |
+| `AULA_POSTA_MITTENTE` | mittente delle email: serve ad app web e worker, con `AULA_URL` |
+| `AULA_SMTP_URL` | server di posta: solo per il worker |
+| `AULA_SCORM_URL` | indirizzo separato per il contenuto dei pacchetti SCORM |
+| `AULA_PROXY_FIDATI` | quanti proxy ci sono davanti ad Aula (predefinito 1): serve a riconoscere da dove arrivano i tentativi di accesso |
+
+| Pacchetto | Dove | Perché |
+| --- | --- | --- |
+| `pdfkit` 0.21.0 (tipi: `@types/pdfkit` 0.17.7) | `apps/web` | PDF creati dal server |
+| `nodemailer` 11.4.1 | `apps/worker` | spedizione SMTP |

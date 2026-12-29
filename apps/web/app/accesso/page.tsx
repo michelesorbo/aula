@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import Modulo from "@/components/Modulo";
 import { Campo } from "@/components/Pagina";
-import { getDb, leggiImpostazioni } from "@/lib/dominio";
+import { getDb, leggiImpostazioni, postaAttiva } from "@/lib/dominio";
 import { accessoDemoAbilitato, leggiSessione, type Ruolo } from "@/lib/sessione";
 import { ritornoSicuro } from "@/lib/vendite";
 import { accedi, entra } from "./azioni";
@@ -77,10 +77,15 @@ export default async function Accesso({ searchParams }: { searchParams: Promise<
           <Campo nome="Email">
             <input type="email" name="email" autoComplete="username" required />
           </Campo>
-          <Campo nome="Password" aiuto="Primo accesso o password dimenticata? Chiedi un link alla segreteria.">
+          <Campo nome="Password" aiuto={postaAttiva() ? undefined : "Primo accesso o password dimenticata? Chiedi un link alla segreteria."}>
             <input type="password" name="password" autoComplete="current-password" required />
           </Campo>
         </Modulo>
+        {postaAttiva() && (
+          <p style={{ margin: 0 }}>
+            <Link href="/password-dimenticata">Primo accesso o password dimenticata?</Link>
+          </p>
+        )}
         {vendite.registrazioneAperta && (
           <p style={{ margin: 0 }}>
             Prima volta qui? <Link href={`/registrazione${torna && `?torna=${encodeURIComponent(torna)}`}`}>Crea un account</Link>

@@ -8,7 +8,7 @@ import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import type { ReadableStream as FlussoWeb } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
-import { ErroreUtente, getDb, radiceProgetto, tipoImmagine } from "@/lib/dominio";
+import { cartellaFile, ErroreUtente, getDb, tipoImmagine } from "@/lib/dominio";
 import { peso } from "@/lib/formato";
 import type { UsoFile } from "@/lib/permessi";
 
@@ -28,8 +28,6 @@ export const MASSIMO_CONSEGNA = 20 * 1024 * 1024;
 export const MASSIMO_COPERTINA = 5 * 1024 * 1024;
 export const MASSIMO_LOGO = 5 * 1024 * 1024;
 export const MASSIMO_SCORM = 200 * 1024 * 1024;
-
-export const cartellaFile = () => path.resolve(radiceProgetto(), process.env.CARTELLA_FILE || path.join(".aula", "file"));
 
 /** Scrive il corpo della richiesta in un file temporaneo, fermandosi oltre il limite. */
 export async function scaricaCorpo(request: Request, massimo: number): Promise<{ percorso: string; dimensione: number }> {

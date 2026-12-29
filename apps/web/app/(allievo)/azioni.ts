@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import {
-  avviaTentativo, completaLezione, consegnaCompito, DOMANDE_GRADIMENTO, ErroreUtente, getDb, inviaGradimento, inviaTentativo, notifica,
+  avviaTentativo, completaLezione, confermaPresaVisione, consegnaCompito, DOMANDE_GRADIMENTO, ErroreUtente, getDb, inviaGradimento, inviaTentativo, notifica,
 } from "@/lib/dominio";
 import { campo, tenta, uuid, type Esito } from "@/lib/modulo";
 import { iscrizioneAlCorso } from "@/lib/permessi";
@@ -66,6 +66,16 @@ export async function consegna(_precedente: Esito, dati: FormData): Promise<Esit
     const [e] = await db.query<{ docente_id: string }>("SELECT docente_id FROM edizioni WHERE id = $1", [trovata.iscrizione.edizione_id]);
     await notifica(db, [e!.docente_id], { titolo: "Un compito da valutare", testo: `${sessione.nome}: ${trovata.lezione.titolo}`, link: "/valutazioni" });
     return { ok: "Compito consegnato. Ti avvisiamo quando il docente lo valuta." };
+  });
+}
+
+export async function confermaScheda(_precedente: Esito, dati: FormData): Promise<Esito> {
+  return tenta(async () => {
+    const sessione = await richiediRuolo("allievo");
+    const iscrizione = await iscrizioneAlCorso(sessione.id, campo(dati, "corsoId", 60));
+    if (!iscrizione) throw new ErroreUtente("Corso non trovato.");
+    await confermaPresaVisione(iscrizione.edizione_id, sessione.id, await getDb());
+    return { ok: "Conferma registrata." };
   });
 }
 

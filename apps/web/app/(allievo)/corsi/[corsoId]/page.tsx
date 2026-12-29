@@ -9,8 +9,8 @@ import { Linguette } from "@/components/Linguette";
 import { Segmenti, Stato, Vuoto } from "@/components/Pagina";
 import Tutor from "@/components/Tutor";
 import { testoInHtml } from "@/lib/didattica";
-import { generaReportFrequenza, getDb, leggiCorso, percorsoAllievo, requisitiAttestato, totaliReport } from "@/lib/dominio";
-import { data, minuti, STATI_LEZIONE, TIPI_LEZIONE } from "@/lib/formato";
+import { generaReportFrequenza, getDb, leggiCorso, percorsoAllievo, presaVisione, requisitiAttestato, totaliReport } from "@/lib/dominio";
+import { data, giaContati, minuti, STATI_LEZIONE, TIPI_LEZIONE } from "@/lib/formato";
 import { avvisiVisibili, discussioniVisibili, sessioniInCalendario } from "@/lib/letture";
 import { iscrizioneAlCorso } from "@/lib/permessi";
 import { richiediRuolo } from "@/lib/sessione";
@@ -34,7 +34,7 @@ export default async function PaginaCorso({ params, searchParams }: { params: Pr
   if (!iscrizione) notFound();
   const edizioneId = iscrizione.edizione_id;
   const db = await getDb();
-  const [corso, percorso, sessioni, report, requisiti, avvisi, forum, [attestato]] = await Promise.all([
+  const [corso, percorso, sessioni, report, requisiti, avvisi, forum, schedaLetta, [attestato]] = await Promise.all([
     leggiCorso(corsoId, db),
     percorsoAllievo(corsoId, edizioneId, sessione.id, db),
     sessioniInCalendario(sessione, { edizioneId }),
@@ -42,6 +42,7 @@ export default async function PaginaCorso({ params, searchParams }: { params: Pr
     requisitiAttestato(edizioneId, sessione.id, db),
     avvisiVisibili(sessione, { edizioneId, limite: 5 }),
     discussioniVisibili(sessione, "forum", edizioneId),
+    presaVisione(edizioneId, sessione.id, db),
     db.query<{ id: string }>("SELECT id FROM attestati WHERE edizione_id = $1 AND allievo_id = $2 AND revocato_il IS NULL", [edizioneId, sessione.id]),
   ]);
   const totali = totaliReport(report);
@@ -83,6 +84,12 @@ export default async function PaginaCorso({ params, searchParams }: { params: Pr
       </header>
       {!aperta && <p className="messaggio info">Il corso non è ancora iniziato: le lezioni si aprono quando parte l&apos;edizione.</p>}
       {iscrizione.stato === "conclusa" && <p className="messaggio info">Il corso è finito: puoi rileggere le lezioni, ma non fare altri esercizi.</p>}
+
+      {corso!.presa_visione && !schedaLetta && (
+        <p className="messaggio info" style={{ marginBottom: "1rem" }}>
+          Prima di cominciare <Link href={`${base}/scheda`}>leggi la scheda del corso</Link> e conferma la presa visione.
+        </p>
+      )}
 
       <Linguette
         nome="Sezioni del corso"
@@ -179,12 +186,13 @@ export default async function PaginaCorso({ params, searchParams }: { params: Pr
               </Link>
             </div>
 
-            {corso!.obiettivi && (
-              <section className="scheda">
-                <h2>Cosa imparerai</h2>
-                <div dangerouslySetInnerHTML={{ __html: testoInHtml(corso!.obiettivi) }} />
-              </section>
-            )}
+            <section className="scheda">
+              <h2>{corso!.obiettivi ? "Cosa imparerai" : "Il corso"}</h2>
+              {corso!.obiettivi && <div dangerouslySetInnerHTML={{ __html: testoInHtml(corso!.obiettivi) }} />}
+              <p style={{ marginBottom: 0 }}>
+                <Link href={`${base}/scheda`}>Scheda del corso</Link>
+              </p>
+            </section>
 
             <section className="scheda">
               <h2>Tutor AI</h2>
@@ -233,7 +241,7 @@ export default async function PaginaCorso({ params, searchParams }: { params: Pr
               <ul style={{ paddingLeft: "1.1rem" }}>
                 {report.map((r, i) => (
                   <li key={i} className="nota">
-                    {data(r.giorno)}, {r.fasciaOraria}: {r.attivita} ({minuti(r.durataMinuti)})
+                    {data(r.giorno)}, {r.fasciaOraria}: {r.attivita} ({minuti(r.durataMinuti)}){giaContati(r)}
                   </li>
                 ))}
               </ul>

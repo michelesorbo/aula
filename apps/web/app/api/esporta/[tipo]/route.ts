@@ -45,10 +45,23 @@ export async function GET(request: Request, { params }: { params: Promise<{ tipo
       const righe: unknown[][] = [];
       for (const i of iscritti) {
         for (const r of await generaReportFrequenza(i.edizione_id, i.allievo_id, db)) {
-          righe.push([i.edizione_id, i.corso, i.allievo_id, i.nome, r.giorno, r.fasciaOraria, r.durataMinuti, r.modalita, r.attivita]);
+          righe.push([i.edizione_id, i.corso, i.allievo_id, i.nome, r.giorno, r.fasciaOraria, r.durataMinuti, r.modalita, r.attivita, r.minutiSovrapposti ?? 0]);
         }
       }
-      return [["Edizione", "Corso", "Codice allievo", "Allievo", "Giorno", "Fascia oraria", "Minuti", "Modalità", "Attività"], righe];
+      return [["Edizione", "Corso", "Codice allievo", "Allievo", "Giorno", "Fascia oraria", "Minuti", "Modalità", "Attività", "Minuti già contati in un'altra riga"], righe];
+    },
+    /** Report giornalieri archiviati dal worker (CAM-02), uno per allievo e per notte. */
+    async archivio() {
+      const righe = await db.query<{ edizione: string; corso: string; codice: string; nome: string; generato_il: Date; minuti_totali: number; collegamenti: number }>(
+        `SELECT e.id AS edizione, c.titolo AS corso, a.id AS codice, a.nome, r.generato_il, r.minuti_totali, jsonb_array_length(r.righe) AS collegamenti
+           FROM report_frequenza r JOIN edizioni e ON e.id = r.edizione_id JOIN corsi c ON c.id = e.corso_id JOIN allievi a ON a.id = r.allievo_id
+          WHERE ${dove} ORDER BY e.id, a.nome, a.id, r.generato_il`,
+        valori,
+      );
+      return [
+        ["Edizione", "Corso", "Codice allievo", "Allievo", "Report del", "Minuti totali", "Collegamenti"],
+        righe.map((r) => [r.edizione, r.corso, r.codice, r.nome, giornoOra(r.generato_il), r.minuti_totali, r.collegamenti]),
+      ];
     },
     async prove() {
       const righe = await db.query<Record<string, unknown> & { quando: Date; voto: number | null }>(

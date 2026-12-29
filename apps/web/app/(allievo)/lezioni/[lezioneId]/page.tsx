@@ -7,8 +7,13 @@ import Modulo from "@/components/Modulo";
 import { Stato } from "@/components/Pagina";
 import ScormPlayer from "@/components/ScormPlayer";
 import SegnaleStudio from "@/components/SegnaleStudio";
-import { getDb, leggiQuiz, regoleRegione, secondiStudio, tentativiQuiz, type ScoScorm } from "@/lib/dominio";
-import { dataOra, STATI_LEZIONE, STATI_TENTATIVO, TIPI_LEZIONE } from "@/lib/formato";
+import {
+  accessoVerificaFinale, calendarioAsincrono, cmiPerAvvio, getDb, impostazioniVerifica, leggiQuiz, regoleRegione, scadenzaFruizione, secondiSenzaConferma, secondiStudio, tentativiQuiz, verificaAperta,
+  type ScoScorm, type VersioneScorm,
+} from "@/lib/dominio";
+import { data, dataOra, STATI_LEZIONE, STATI_TENTATIVO, TIPI_LEZIONE } from "@/lib/formato";
+import { leggiOrigineScorm } from "@/lib/origine-scorm";
+import { permessoScorm } from "@/lib/permessi-firmati";
 import { richiediRuolo } from "@/lib/sessione";
 import { trovaLezione, type LezioneAllievo } from "@/lib/studio";
 import { completa, inizia } from "../../azioni";
@@ -26,6 +31,11 @@ export default async function PaginaLezione({ params }: { params: Promise<{ lezi
   const precedente = tutte[posizione - 1];
   const prossima = tutte[posizione + 1];
   const bloccata = voce.stato === "bloccata";
+  const regole = regoleRegione(iscrizione.regione);
+  const calendario = attiva && voce.stato !== "completata" && regole.giorniFruizioneAsincrona !== null ? await calendarioAsincrono(iscrizione.edizione_id, await getDb()) : [];
+  const confermaOgni = impostazioniVerifica(regole)?.ogniSecondi ?? null;
+  const trascorsi = confermaOgni !== null && lezione.tipo !== "scorm" ? await secondiSenzaConferma(trovata.chiave, await getDb()) : 0;
+  const inCalendario = calendario.find((c) => c.lezioneId === lezione.id);
 
   return (
     <div className={`lettura tema-${iscrizione.tema}`}>
@@ -65,12 +75,17 @@ export default async function PaginaLezione({ params }: { params: Promise<{ lezi
           {voce.stato !== "da_iniziare" && <Stato stato={voce.stato} testo={STATI_LEZIONE[voce.stato]!} />}
         </p>
         <h1 style={{ marginBottom: "1.25rem" }}>{lezione.titolo}</h1>
+        {inCalendario && (
+          <p className="messaggio info" style={{ marginBottom: "1.25rem" }}>
+            Da seguire entro le 24:00 del {data(scadenzaFruizione(inCalendario.calendarizzatoIl, regole)!)}.
+          </p>
+        )}
         {bloccata ? (
           <p className="messaggio avviso">Per aprire questa lezione completa prima le precedenti.</p>
         ) : (
           <>
             {attiva && (lezione.tipo === "contenuto" || lezione.tipo === "compito") && (
-              <SegnaleStudio key={lezione.id} lezioneId={lezione.id} conferma={regoleRegione(iscrizione.regione).verificaPresenzaPopup} />
+              <SegnaleStudio key={lezione.id} lezioneId={lezione.id} confermaOgni={confermaOgni} trascorsi={trascorsi} />
             )}
             <Attivita trovata={trovata} allievo={{ id: sessione.id, nome: sessione.nome }} />
           </>
@@ -124,6 +139,7 @@ async function Attivita({ trovata, allievo }: { trovata: LezioneAllievo; allievo
     const finiti = quiz.tentativi_massimi !== null && tentativi.length >= quiz.tentativi_massimi && !aperto;
     const superata = quiz.tipo === "verifica_finale" && tentativi.some((t) => t.stato === "superato");
     const inCorrezione = tentativi.some((t) => t.stato === "da_correggere");
+    const accesso = attiva && !aperto && quiz.tipo === "verifica_finale" ? await accessoVerificaFinale(chiave.edizioneId, chiave.allievoId, db) : null;
     return (
       <>
         {quiz.istruzioni && <p style={{ whiteSpace: "pre-wrap" }}>{quiz.istruzioni}</p>}
@@ -156,6 +172,10 @@ async function Attivita({ trovata, allievo }: { trovata: LezioneAllievo; allievo
           <p className="messaggio info">Il docente sta correggendo le risposte aperte. Ti avvisiamo appena ha finito.</p>
         ) : finiti ? (
           <p className="messaggio avviso">Hai usato tutti i tentativi. Se serve, scrivi al docente dall&apos;assistenza.</p>
+        ) : accesso && !accesso.ammesso ? (
+          <p className="messaggio avviso">
+            La verifica si apre con almeno il {accesso.soglia}% di frequenza: finora risulta il {accesso.frequenza}%. Se manca una presenza, scrivi al docente dall&apos;assistenza.
+          </p>
         ) : (
           attiva && <Modulo azione={inizia} invio={aperto ? "Riprendi" : tentativi.length > 0 ? "Riprova" : "Comincia"} valori={{ lezioneId: lezione.id }} />
         )}
@@ -213,9 +233,9 @@ async function Attivita({ trovata, allievo }: { trovata: LezioneAllievo; allievo
 const ESITI: Record<string, string> = { da_valutare: "Da valutare", approvata: "Approvato", da_rifare: "Da rifare" };
 
 async function LezioneScorm({ trovata, allievo }: { trovata: LezioneAllievo; allievo: { id: string; nome: string } }) {
-  const { lezione, chiave } = trovata;
+  const { lezione, chiave, iscrizione } = trovata;
   const db = await getDb();
-  const [pacchetto] = await db.query<{ id: string; titolo: string; versione: "1.2" | "2004"; sco: ScoScorm[] }>(
+  const [pacchetto] = await db.query<{ id: string; titolo: string; versione: VersioneScorm; sco: ScoScorm[] }>(
     "SELECT id, titolo, versione, sco FROM pacchetti_scorm WHERE id = $1 AND corso_id = $2",
     [lezione.pacchetto_id, lezione.corso_id],
   );
@@ -223,23 +243,36 @@ async function LezioneScorm({ trovata, allievo }: { trovata: LezioneAllievo; all
   if (!pacchetto || !sco) return <p className="messaggio avviso">Questo contenuto non è ancora pronto.</p>;
 
   // Un tentativo per pacchetto, allievo ed edizione: si crea al primo accesso.
-  const [tentativo] = await db.query<{ id: string; cmi: Record<string, unknown> }>(
+  const [tentativo] = await db.query<{ id: string; cmi: Record<string, unknown>; versione: number }>(
     `INSERT INTO tentativi_scorm (pacchetto_id, allievo_id, edizione_id)
      VALUES ($1, $2, $3)
      ON CONFLICT (pacchetto_id, allievo_id, edizione_id) DO UPDATE SET aggiornato_il = tentativi_scorm.aggiornato_il
-     RETURNING id, cmi`,
+     RETURNING id, cmi, (SELECT versione_sessione FROM utenti WHERE id = $2) AS versione`,
     [pacchetto.id, chiave.allievoId, chiave.edizioneId],
   );
+  // Una richiesta di conferma rimasta aperta ricompare subito: il tempo riparte
+  // solo dal clic, anche dopo aver ricaricato la pagina.
+  const impostazioni = impostazioniVerifica(regoleRegione(iscrizione.regione));
+  const aperta = impostazioni && (await verificaAperta(tentativo!.id, db));
+  const trascorsi = impostazioni ? await secondiSenzaConferma({ tentativoId: tentativo!.id }, db) : 0;
+  const separata = leggiOrigineScorm().config;
   return (
     <>
       <p className="nota">I progressi si salvano da soli.</p>
       <ScormPlayer
         key={tentativo!.id}
         tentativoId={tentativo!.id}
-        versione={pacchetto.versione}
-        urlAvvio={`/contenuti-scorm/${pacchetto.id}/${sco.href}`}
-        cmiIniziale={tentativo!.cmi}
-        allievo={allievo}
+        contenuto={
+          separata
+            ? { esterno: `${separata.scorm}/scorm-esterno/${permessoScorm(tentativo!.id, tentativo!.versione)}/lettore` }
+            : {
+                tentativoId: tentativo!.id,
+                versione: pacchetto.versione,
+                urlAvvio: `/contenuti-scorm/${pacchetto.id}/${sco.href}`,
+                cmi: cmiPerAvvio(pacchetto.versione, tentativo!.cmi, allievo),
+              }
+        }
+        verifica={impostazioni && { impostazioni, aperta: aperta && { secondiRimanenti: aperta.secondiRimanenti, mancataRegistrata: aperta.mancataRegistrata }, trascorsi }}
       />
     </>
   );

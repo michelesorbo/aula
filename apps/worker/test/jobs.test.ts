@@ -93,3 +93,17 @@ test("importa-pacchetto-scorm: pacchetto con zip slip rifiutato e ripulito", asy
   assert.equal(existsSync(path.join(destinazione, "PKG-TEST-002")), false);
   assert.equal((await db.query("SELECT 1 FROM pacchetti_scorm WHERE id = 'PKG-TEST-002'")).length, 0);
 });
+
+test("genera-report-frequenza: se si interrompe non lascia report a metà", async () => {
+  const conta = async () => (await db.query("SELECT 1 FROM report_frequenza")).length;
+  const prima = await conta();
+  // Il terzo inserimento fallisce.
+  await db.esegui(`CREATE FUNCTION guasto_di_prova() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN IF (SELECT count(*) FROM report_frequenza) >= ${prima + 2} THEN RAISE EXCEPTION 'guasto di prova'; END IF; RETURN NEW; END $$;
+    CREATE TRIGGER guasto_di_prova BEFORE INSERT ON report_frequenza FOR EACH ROW EXECUTE FUNCTION guasto_di_prova();`);
+  await assert.rejects(generaReportFrequenzaJob({}, db), /guasto di prova/);
+  assert.equal(await conta(), prima);
+  await db.esegui("DROP TRIGGER guasto_di_prova ON report_frequenza; DROP FUNCTION guasto_di_prova();");
+  const { report } = await generaReportFrequenzaJob({}, db);
+  assert.equal(await conta(), prima + report);
+});

@@ -19,6 +19,8 @@ export type Corso = {
   tipo: "finanziato" | "autofinanziato" | "riconosciuto";
   regolamentato: boolean;
   ore_totali: number;
+  /** Base delle quote FAD in Calabria e Piemonte; null se non indicate. */
+  ore_teoria: number | null;
   test_previsti: number;
   stato: "bozza" | "pubblicato" | "archiviato";
   modalita: "presenza" | "videoconferenza" | "e-learning" | "mista";
@@ -26,6 +28,10 @@ export type Corso = {
   tema: string;
   sequenziale: boolean;
   soglia_frequenza: number;
+  /** La verifica finale si apre solo con la frequenza minima (ASR-03). */
+  verifica_con_frequenza: boolean;
+  /** L'allievo conferma di aver letto la scheda del corso (ASR-08). */
+  presa_visione: boolean;
   copertina_id: string | null;
 };
 /** La copertina si cambia a parte: vedi copertine.ts. */
@@ -46,7 +52,7 @@ export type Lezione = {
 export type Modulo = { id: string; titolo: string; descrizione: string; lezioni: Array<Omit<Lezione, "blocchi">> };
 
 const CAMPI_CORSO = `id, titolo, descrizione, obiettivi, regione, tipo, regolamentato, ore_totali, test_previsti, stato, modalita,
-  riferimento_normativo, tema, sequenziale, soglia_frequenza, copertina_id`;
+  riferimento_normativo, tema, sequenziale, soglia_frequenza, verifica_con_frequenza, presa_visione, ore_teoria, copertina_id`;
 
 export async function leggiCorso(corsoId: string, db: Db): Promise<Corso | null> {
   const [corso] = await db.query<Corso>(`SELECT ${CAMPI_CORSO} FROM corsi WHERE id = $1`, [corsoId]);
@@ -55,7 +61,7 @@ export async function leggiCorso(corsoId: string, db: Db): Promise<Corso | null>
 
 const valoriCorso = (d: DatiCorso) => [
   d.titolo, d.descrizione, d.obiettivi, d.regione, d.tipo, d.regolamentato, d.ore_totali, d.test_previsti, d.stato,
-  d.modalita, d.riferimento_normativo, d.tema, d.sequenziale, d.soglia_frequenza,
+  d.modalita, d.riferimento_normativo, d.tema, d.sequenziale, d.soglia_frequenza, d.verifica_con_frequenza, d.presa_visione, d.ore_teoria,
 ];
 
 const codice = (prefisso: string) => `${prefisso}-${randomBytes(4).toString("hex").toUpperCase()}`;
@@ -65,8 +71,8 @@ export async function creaCorso(dati: DatiCorso, attore: string, db: Db): Promis
   await db.transazione(async (tx) => {
     await tx.query(
       `INSERT INTO corsi (id, titolo, descrizione, obiettivi, regione, tipo, regolamentato, ore_totali, test_previsti, stato,
-                          modalita, riferimento_normativo, tema, sequenziale, soglia_frequenza, creato_da)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+                          modalita, riferimento_normativo, tema, sequenziale, soglia_frequenza, verifica_con_frequenza, presa_visione, ore_teoria, creato_da)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
       [id, ...valoriCorso(dati), attore],
     );
     await tx.query("INSERT INTO moduli (corso_id, titolo) VALUES ($1, 'Modulo 1')", [id]);
@@ -79,7 +85,7 @@ export async function aggiornaCorso(corsoId: string, dati: DatiCorso, attore: st
   await db.query(
     `UPDATE corsi SET titolo = $2, descrizione = $3, obiettivi = $4, regione = $5, tipo = $6, regolamentato = $7, ore_totali = $8,
             test_previsti = $9, stato = $10, modalita = $11, riferimento_normativo = $12, tema = $13, sequenziale = $14,
-            soglia_frequenza = $15, aggiornato_il = now()
+            soglia_frequenza = $15, verifica_con_frequenza = $16, presa_visione = $17, ore_teoria = $18, aggiornato_il = now()
       WHERE id = $1`,
     [corsoId, ...valoriCorso(dati)],
   );
@@ -321,8 +327,8 @@ export async function duplicaCorso(corsoId: string, attore: string, db: Db): Pro
     const { id: _id, copertina_id, ...dati } = corso;
     await tx.query(
       `INSERT INTO corsi (id, titolo, descrizione, obiettivi, regione, tipo, regolamentato, ore_totali, test_previsti, stato,
-                          modalita, riferimento_normativo, tema, sequenziale, soglia_frequenza, creato_da, copertina_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+                          modalita, riferimento_normativo, tema, sequenziale, soglia_frequenza, verifica_con_frequenza, presa_visione, ore_teoria, creato_da, copertina_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
       [nuovoCorso, ...valoriCorso({ ...dati, titolo: `${dati.titolo} (copia)`, stato: "bozza" }), attore, copertina_id],
     );
     await copiaLayoutCorso(corsoId, nuovoCorso, attore, tx);

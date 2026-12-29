@@ -12,19 +12,31 @@ export * from "../../../packages/core/src/didattica/corsi.ts";
 export * from "../../../packages/core/src/didattica/edizioni.ts";
 export * from "../../../packages/core/src/didattica/progressi.ts";
 export * from "../../../packages/core/src/didattica/quiz.ts";
-export { allieviInattivi, statoAllievo, type StatoAllievo, type StatoIscrizione } from "../../../packages/core/src/formazione/consultazioni.ts";
+export { registroEdizione, type RegistroEdizione, type SchedaRegistro } from "../../../packages/core/src/didattica/registro-edizione.ts";
+export * from "../../../packages/core/src/didattica/scheda-corso.ts";
+export * from "../../../packages/core/src/didattica/verifica-finale.ts";
+export { cartellaFile } from "../../../packages/core/src/file-caricati.ts";
+export { allieviInattivi, calendarioAsincrono, dataRiferimento, statoAllievo, type StatoAllievo, type StatoIscrizione } from "../../../packages/core/src/formazione/consultazioni.ts";
 export {
   AllievoNonIscrittoError,
   generaReportFrequenza,
+  minutiContati,
   totaliReport,
   type RigaReportFrequenza,
 } from "../../../packages/core/src/frequenza/report.ts";
 export * from "../../../packages/core/src/identita/utenti.ts";
-export { avvisiFrequenza, regoleRegione, type Avviso, type Regione } from "../../../packages/core/src/regioni/index.ts";
+export { indirizzoDimostrativo, leggiConfigPosta, postaAttiva, riepilogoPosta } from "../../../packages/core/src/posta/coda.ts";
+export { sollecitaAllievo } from "../../../packages/core/src/posta/solleciti.ts";
+export { avvisiFrequenza, regoleRegione, scadenzaFruizione, type Avviso, type Regione, type RegoleRegione } from "../../../packages/core/src/regioni/index.ts";
+export { avvisiQuotaFad, quotaFadEdizione, type OrePreviste } from "../../../packages/core/src/regioni/quote.ts";
 export * from "../../../packages/core/src/registro.ts";
+export { cmiPerAvvio, type VersioneScorm } from "../../../packages/core/src/scorm/avvio.ts";
 export { estraiCmi, salvaCommitScorm, TentativoNonTrovatoError } from "../../../packages/core/src/scorm/commit.ts";
 export { generaPacchettoScorm, type PaginaScorm } from "../../../packages/core/src/scorm/genera.ts";
 export { importaPacchettoScorm } from "../../../packages/core/src/scorm/importa.ts";
+export {
+  AZIONI_VERIFICA, impostazioniVerifica, registraVerificaPresenza, secondiSenzaConferma, verificaAperta, type AzioneVerifica, type EsitoVerifica, type ImpostazioniVerifica,
+} from "../../../packages/core/src/scorm/verifica-presenza.ts";
 export { percorsoSicuro, type ScoScorm } from "../../../packages/core/src/scorm/manifest.ts";
 export { costruisciPromptTutor } from "../../../packages/core/src/tutor/prompt.ts";
 export * from "../../../packages/core/src/vendite/catalogo.ts";

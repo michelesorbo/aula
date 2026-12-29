@@ -2,7 +2,7 @@
 // senza registrare nulla. Il permesso firmato lo rilascia la pagina SCORM del corso.
 import { getDb } from "@/lib/dominio";
 import { FORMATO_CODICE_PACCHETTO, nonTrovato, servi } from "@/lib/contenuti-scorm";
-import { anteprimaPermessa } from "@/lib/sessione";
+import { anteprimaPermessa } from "@/lib/permessi-firmati";
 
 export async function GET(
   _request: Request,
@@ -12,5 +12,5 @@ export async function GET(
   if (!FORMATO_CODICE_PACCHETTO.test(pacchettoId) || !anteprimaPermessa(gettone, pacchettoId)) return nonTrovato();
   const db = await getDb();
   const [pacchetto] = await db.query<{ cartella: string }>("SELECT cartella FROM pacchetti_scorm WHERE id = $1", [pacchettoId]);
-  return pacchetto ? servi(pacchetto.cartella, percorso, true) : nonTrovato();
+  return pacchetto ? servi(pacchetto.cartella, percorso, "isolato") : nonTrovato();
 }

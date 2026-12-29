@@ -5,7 +5,7 @@ import Revisione from "@/components/Revisione";
 import { Stato, Titolo } from "@/components/Pagina";
 import SegnaleStudio from "@/components/SegnaleStudio";
 import { domandaPubblica, type Risposta } from "@/lib/didattica";
-import { getDb, leggiTentativo, regoleRegione, type Regione } from "@/lib/dominio";
+import { getDb, leggiTentativo, impostazioniVerifica, regoleRegione, secondiSenzaConferma, type Regione } from "@/lib/dominio";
 import { dataOra, STATI_TENTATIVO } from "@/lib/formato";
 import { FORMATO_UUID } from "@/lib/permessi";
 import { richiediRuolo } from "@/lib/sessione";
@@ -33,10 +33,13 @@ export default async function PaginaTentativo({ params }: { params: Promise<{ te
   ];
 
   if (tentativo.stato === "in_corso") {
+    const confermaOgni = impostazioniVerifica(regoleRegione(lezione.regione))?.ogniSecondi ?? null;
+    const chiave = { lezioneId: lezione.id, allievoId: sessione.id, edizioneId: tentativo.edizione_id };
+    const trascorsi = confermaOgni === null ? 0 : await secondiSenzaConferma(chiave, db);
     return (
       <>
         <Titolo titolo={lezione.titolo} sotto={lezione.istruzioni || undefined} briciole={briciole} />
-        <SegnaleStudio lezioneId={lezione.id} conferma={regoleRegione(lezione.regione).verificaPresenzaPopup} />
+        <SegnaleStudio lezioneId={lezione.id} confermaOgni={confermaOgni} trascorsi={trascorsi} />
         <Svolgimento
           tentativoId={tentativo.id}
           domande={tentativo.domande.map(domandaPubblica)}

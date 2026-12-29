@@ -35,12 +35,12 @@ Cosa mancava per essere un LMS:
 | --- | --- | --- | --- |
 | ASR-01 | L'LMS certifica svolgimento, completamento, durata, progressività e superamento delle verifiche, anche per singola unità didattica | Accordo Stato-Regioni 59/CSR del 17.4.2025, parte IV, 3.3.2 | `progressi_lezioni`, `eventi_fruizione` |
 | ASR-02 | Corsi conformi a SCORM o sistema equivalente | 3.3.2 | editor e generatore SCORM |
-| ASR-03 | Frequenza di almeno il 90% per accedere alla verifica finale | parte I, 3 e) | soglia per corso |
+| ASR-03 | Frequenza di almeno il 90% per accedere alla verifica finale | parte I, 3 e) | soglia per corso; blocco della verifica, attivabile |
 | ASR-04 | Test: almeno 30 domande (10 negli aggiornamenti), almeno 3 alternative, soglia 70% | parte IV, 6 | controlli nell'editor dei quiz |
 | ASR-05 | Attestato: soggetto formatore, nome e codice fiscale, corso con riferimento normativo e durata, modalità, firma, data e luogo | parte I, 6 | `attestati` |
-| ASR-06 | Verbale della verifica finale e fascicolo del corso conservato almeno 10 anni | parte I, 5 e 7 | registro dell'edizione, stampabile; manca il verbale |
+| ASR-06 | Verbale della verifica finale e fascicolo del corso conservato almeno 10 anni | parte I, 5 e 7 | registro dell'edizione; verbale in PDF |
 | ASR-07 | Questionario di gradimento anonimo: didattica, organizzazione, utilità | parte IV, 5 | `risposte_gradimento` |
-| ASR-08 | Scheda progettuale disponibile all'allievo, con presa visione | parte IV, 3.3.4 | obiettivi e programma nel corso; manca la presa visione |
+| ASR-08 | Scheda progettuale disponibile all'allievo, con presa visione | parte IV, 3.3.4 | scheda del corso con presa visione, attivabile |
 | ASR-09 | Niente social login; consenso e divieto di diffusione acquisiti e archiviati | parte IV, 3.2.3 | accesso, `consensi` |
 | PIE-06 | Piattaforma e link di accesso indicati a calendario per ogni lezione in FAD | Piemonte, D.D. 351 del 18.6.2025 | `sessioni_live` |
 | GAR-01 | Vietati biometria, tracciamento di tasti, clic e mouse, indici di rischio. Ammessi autenticazione robusta e tracciabilità proporzionata | Garante privacy, FAQ esami e corsi a distanza | presenza misurata solo con pagina visibile e conferma esplicita |
@@ -71,7 +71,8 @@ di Moodle. "3/3" significa citata da tutte e tre le guide.
 
 ## 3. Scelte tecniche
 
-- **Nessuna dipendenza nuova.** Password con `scrypt` di Node (N=2^17, r=8, p=1,
+- **Poche dipendenze.** Solo `pdfkit` per i PDF e `nodemailer` per le email, aggiunte il
+  29 dicembre 2026. Password con `scrypt` di Node (N=2^17, r=8, p=1,
   minimo OWASP), zip con `node:zlib`, stile in CSS puro.
 - **Autorizzazioni sul server.** Ogni pagina, azione e API passa da
   `apps/web/lib/permessi.ts`. La sessione è ricontrollata sul database: una
@@ -88,7 +89,7 @@ di Moodle. "3/3" significa citata da tutte e tre le guide.
 
 ## 4. Fasi
 
-| Fase | Stato al 15 dicembre 2026 |
+| Fase | Stato al 29 dicembre 2026 |
 | --- | --- |
 | 1. Identità e amministrazione | fatta |
 | 2. Progettazione dei corsi | fatta |
@@ -96,7 +97,7 @@ di Moodle. "3/3" significa citata da tutte e tre le guide.
 | 4. Oggetti SCORM | fatta |
 | 5. Frequenza, attestati, gradimento | fatta; ingresso BigBlueButton provato solo con risposte simulate |
 | 6. Comunicazione, report, ispettore | fatta |
-| 7. Messa in esercizio | **da fare**, serve l'ente |
+| 7. Messa in esercizio | codice pronto; **da fare** configurazione e scelte dell'ente |
 | 8. Estensioni | da fare |
 
 "Fatta" significa scritta, con test sulla logica e provata nel browser con dati
@@ -160,17 +161,19 @@ scrittura gli è possibile.
 Da fare prima di usare Aula con allievi veri. Richiede scelte e risorse
 dell'ente, non solo codice.
 
-1. Hosting con HTTPS, PostgreSQL gestito, backup notturno con prova di
-   ripristino (CAL-07), conservazione di 10 anni del fascicolo.
-2. Servizio email per inviti, solleciti e verifica dell'indirizzo di chi si
-   registra da solo. Oggi i link si copiano a mano e l'indirizzo non è verificato.
-3. Origine separata per i pacchetti SCORM di fornitori non fidati.
+1. Hosting con HTTPS e PostgreSQL gestito. Il backup notturno c'è: vanno scelti la
+   copia fuori sede e quanto conservare (10 anni per il fascicolo), e va fatta una
+   prova di ripristino (CAL-07).
+2. Servizio email. Il codice c'è: servono server SMTP, mittente e dominio
+   autorizzato a spedire (SPF, DKIM). Va provato con una casella vera.
+3. Origine separata per i pacchetti SCORM. Il codice c'è: serve un secondo dominio
+   che porti alla stessa app, da indicare in `AULA_SCORM_URL`.
 4. Informativa privacy, registro dei trattamenti, nomine dei fornitori.
 5. Validazione delle regole regionali da parte dell'ufficio accreditamento.
 6. Verifica di accessibilità con utenti e tecnologie assistive.
 7. Prova di carico e test di sicurezza indipendente.
-8. Verbale della verifica finale (ASR-06) e presa visione della scheda del corso
-   (ASR-08), se l'ente eroga corsi sulla sicurezza.
+8. Se l'ente eroga corsi sulla sicurezza: confronto del verbale (ASR-06) con il testo
+   dell'Accordo, e attivazione di presa visione (ASR-08) e blocco al 90% (ASR-03).
 9. Se vendi corsi: condizioni di vendita, recesso, IVA e fatturazione controllati
    da un legale e dal commercialista. I testi presenti sono esempi. Con Stripe
    attivo va citato nell'informativa: riceve email, corso e importo dell'ordine.
@@ -194,7 +197,8 @@ installazione, collegamenti a HR e CRM.
 | Regole regionali non validate | restano "bozza": avvisi, mai giudizi di conformità |
 | Tempo asincrono sovrastimato | il tempo si ferma a pagina nascosta o senza conferma |
 | Gradimento riconoscibile in classi piccole | risultati visibili solo da 3 risposte in su |
-| SCORM nella stessa origine | solo docenti e amministratori caricano pacchetti; fase 7.3 |
+| SCORM nella stessa origine | si risolve con `AULA_SCORM_URL` (fase 7.3); senza, solo docenti e amministratori caricano pacchetti |
+| Backup sulla stessa macchina, mai eliminati | copia fuori sede e regola di conservazione da decidere (fase 7.1) |
 
 ## 6. Fonti
 

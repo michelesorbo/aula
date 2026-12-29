@@ -8,14 +8,14 @@ export const regolePiemonte: RegoleRegione = {
   stato: "bozza da validare",
   oreMassimeGiornaliere: null,
   pausa: null,
-  verificaPresenzaPopup: false,
+  verificaPresenzaPopup: null,
   ritardoMassimoMinuti: null,
   uscitaAnticipataMassimaMinuti: null,
   giorniFruizioneAsincrona: null,
   conservazioneReportMesi: null,
   quotaFad: {
-    regolamentati: { massimaPercentuale: 50, su: "ore di teoria", sincronaPercentuale: 40, asincronaPercentuale: 10 },
-    nonRegolamentati: { massimaPercentuale: 50, su: "ore di teoria", soloSincrona: true },
+    regolamentati: { requisito: "PIE-04", massimaPercentuale: 50, su: "ore di teoria", sincronaPercentuale: 40, asincronaPercentuale: 10 },
+    nonRegolamentati: { requisito: "PIE-03", massimaPercentuale: 50, su: "ore di teoria", soloSincrona: true },
   },
   requisiti: ["COM-01", "PIE-01", "PIE-02", "PIE-03", "PIE-04", "PIE-05"],
   fonti: [

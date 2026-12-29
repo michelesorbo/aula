@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { mandaPromemoria } from "@/app/(docente)/edizioni/azioni";
+import AvvisoEmail from "@/components/AvvisoEmail";
 import Calendario from "@/components/Calendario";
 import Icona from "@/components/Icona";
+import Modulo from "@/components/Modulo";
 import { Segmenti, Vuoto } from "@/components/Pagina";
 import { allieviInattivi, getDb, percorsoAllievo } from "@/lib/dominio";
 import { data, dataIso, dataOra, giornoBreve, giornoEsteso, minuti, ora, STATI_EDIZIONE, TIPI_LEZIONE } from "@/lib/formato";
@@ -119,6 +122,7 @@ async function PannelloAllievo({ sessione }: { sessione: Sessione }) {
         </div>
         <Settimana oggi={oggi} sessioni={sessioni} />
       </header>
+      <AvvisoEmail utenteId={sessione.id} />
       <div className="colonne">
         <section>
           <h2 style={{ marginTop: 0 }}>La tua giornata</h2>
@@ -358,6 +362,7 @@ async function PannelloStaff({ sessione }: { sessione: Sessione }) {
           </section>
         )}
       </header>
+      <AvvisoEmail utenteId={sessione.id} />
       <div className="numeri tre">
         <Numero valore={attive.length} testo="edizioni in corso" indirizzo="/edizioni" />
         <Numero valore={conti!.allievi} testo="allievi iscritti" indirizzo={admin ? "/amministrazione/utenti?ruolo=allievo" : "/edizioni"} />
@@ -395,6 +400,7 @@ async function PannelloStaff({ sessione }: { sessione: Sessione }) {
                       {i.corso}: {i.motivi.join(", ")}
                       {i.ultimoAccesso && ` (ultimo accesso ${dataOra(i.ultimoAccesso)})`}
                     </span>
+                    <Modulo azione={mandaPromemoria} compatto stile="secondario piccolo" valori={{ edizioneId: i.edizioneId, allievoId: i.allievoId }} invio="Manda un promemoria" />
                   </li>
                 ))}
               </ul>

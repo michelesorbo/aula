@@ -80,3 +80,7 @@ export const MODALITA_CORSO: Record<string, string> = {
 };
 export const TIPI_LEZIONE: Record<string, string> = { contenuto: "Lezione", quiz: "Esercizio", scorm: "SCORM", compito: "Compito" };
 export const NOMI_RUOLO: Record<string, string> = { allievo: "Allievo", docente: "Docente", amministratore: "Amministratore", ispettore: "Ispettore" };
+
+/** Nota per le attività aperte insieme a un'altra: nei totali contano una volta sola. */
+export const giaContati = (riga: { minutiSovrapposti?: number }): string =>
+  riga.minutiSovrapposti ? ` (${riga.minutiSovrapposti} min insieme a un'altra attività, contati una volta)` : "";

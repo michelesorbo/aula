@@ -26,6 +26,10 @@ ogni riavvio tornano quelli iniziali.
    | `CARTELLA_FILE`, `CARTELLA_SCORM` | dove salvare materiali, consegne e pacchetti |
    | `BBB_URL`, `BBB_SECRET` | BigBlueButton, se lo usi |
    | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | pagamenti con carta, se li usi: vedi [Amministratore](#amministratore) |
+   | `AULA_POSTA_MITTENTE`, `AULA_SMTP_URL` | invio delle email: vedi [Email](#email) |
+   | `AULA_SCORM_URL` | indirizzo separato per i pacchetti SCORM: vedi [sotto](#indirizzo-separato-per-gli-scorm) |
+   | `AULA_CARTELLA_BACKUP` | dove salvare i backup notturni (predefinita `.aula/backup`) |
+   | `AULA_PROXY_FIDATI` | quanti proxy ci sono davanti ad Aula, se più di uno (per esempio una CDN e nginx: `2`) |
 
 2. Crea le tabelle senza dati demo:
 
@@ -41,7 +45,7 @@ ogni riavvio tornano quelli iniziali.
    ```
 
 4. Compila e avvia. `npm run worker` va tenuto acceso accanto all'app: chiude le
-   lezioni e prepara i report.
+   lezioni, prepara i report, spedisce le email e fa il backup.
 
    ```bash
    npm run build
@@ -60,15 +64,72 @@ tabelle nuove e lascia i dati come sono.
 Prima di usarla con allievi veri completa la fase 7 del piano: HTTPS, backup,
 email, informativa, regole regionali.
 
+### Email
+
+Imposta `AULA_POSTA_MITTENTE` e `AULA_URL` per l'app e per il worker, e `AULA_SMTP_URL`
+solo per il worker (`smtps://utente:password@server:465`). Aula spedisce i link di
+accesso, le notifiche a chi ha confermato l'indirizzo e i promemoria. In
+**Impostazioni** si legge se è attiva e quante email sono in coda: se la coda cresce,
+il worker è spento o il server rifiuta.
+
+Un link vale solo per l'indirizzo a cui è partito: se correggi l'email di un utente,
+mandane uno nuovo. Chi usa "Password dimenticata" ne riceve al massimo 5 al giorno.
+
+Senza queste variabili non parte nulla e i link si copiano a mano. Agli indirizzi
+dimostrativi, come `example.test`, Aula non spedisce.
+
+### Indirizzo separato per gli SCORM
+
+Un pacchetto SCORM contiene codice scritto da altri. Per tenerlo lontano dai dati di
+Aula fai puntare un secondo nome alla stessa app e indicalo in `AULA_SCORM_URL`:
+
+- meglio un dominio diverso che un sottodominio, sempre in HTTPS;
+- il proxy davanti ad Aula deve passare l'intestazione `Host` originale;
+- su quell'indirizzo si apre solo il contenuto dei pacchetti: ogni altra pagina
+  risponde "Non trovato".
+
+L'indirizzo di una lezione aperta vale fino a 8 ore anche senza accesso: chi lo riceve
+può vedere quel contenuto e registrare progressi a nome dell'allievo. Smette di valere
+se l'allievo cambia password, viene sospeso o il corso si chiude.
+
+Senza la variabile i pacchetti girano sull'indirizzo di Aula: carica solo quelli di
+cui ti fidi. I pacchetti condividono tra loro la memoria del browser su quell'indirizzo.
+
+### Backup e ripristino
+
+Ogni notte alle 3:30 il worker salva i dati in un file `aula-<data>.json.gz` e copia
+accanto i file caricati e i pacchetti SCORM. I backup contengono dati personali, restano
+sulla stessa macchina e Aula non li elimina: organizza una copia fuori sede e decidi
+per quanto tenerli.
+
+In **Impostazioni** si legge l'esito dell'ultimo: "incompleto" vuol dire che i dati sono
+salvi ma manca qualche file caricato. Un avviso compare se da più di un giorno non ce n'è
+uno completo.
+
+Per ripristinare serve un database nuovo, con `DATABASE_URL` che punta a quello:
+
+```bash
+npm run db:prepara -- --senza-demo
+```
+
+```bash
+npm run ripristina -w @aula/worker -- .aula/backup/aula-<data>.json.gz
+```
+
+Poi ricopia le cartelle `file` e `scorm` del backup dove indicano `CARTELLA_FILE` e
+`CARTELLA_SCORM`. Prova il ripristino prima di averne bisogno.
+
 ## Amministratore
 
 | Voglio | Dove |
 | --- | --- |
-| Creare un utente e dargli l'accesso | Utenti → Nuovo utente → Crea link di primo accesso |
+| Creare un utente e dargli l'accesso | Utenti → Nuovo utente → Manda per email il link, oppure Crea link di primo accesso |
 | Importare una classe | Utenti → Importa da CSV (c'è il modello da scaricare) |
 | Dare accesso a un ispettore | Utenti → Nuovo utente → Ispettore, con regione e scadenza |
 | Aprire una classe | Edizioni → Nuova edizione, poi Impostazioni per iscrivere gli allievi |
 | Emettere o revocare un attestato | Edizione → Attestati |
+| Scaricare il verbale della verifica finale | Edizione → Attestati → Verbale della verifica finale |
+| Controllare email, backup, SCORM e servizi | Impostazioni |
 | Preparare i layout degli attestati | Layout attestati |
 | Scaricare i dati | Report → Scarica i dati |
 | Sapere chi ha fatto cosa | Registro attività |
@@ -189,6 +250,16 @@ Scegli cosa inserire, la versione e la soglia; poi "Aggiungi a questo corso" o
 perché le corregge una persona. Nei pacchetti le soluzioni viaggiano nel file:
 per la verifica finale usa un esercizio di Aula.
 
+**Corsi con regole particolari.** In Corso → Impostazioni:
+
+| Campo | Effetto |
+| --- | --- |
+| Ore di teoria | permette di controllare la quota di formazione a distanza; vuoto = nessun controllo |
+| Verifica finale solo con la frequenza minima | chi è sotto la soglia non può iniziarla |
+| Chiedi la presa visione della scheda del corso | l'allievo conferma di aver letto obiettivi e programma |
+
+Gli ultimi due servono per i corsi sulla sicurezza.
+
 **Durante il corso**
 
 | Voglio | Dove |
@@ -198,10 +269,14 @@ per la verifica finale usa un esercizio di Aula.
 | Fare l'appello e chiudere la lezione | Edizione → Calendario → Gestisci |
 | Scrivere alla classe | Edizione → Comunicazioni |
 | Vedere come va un allievo | Edizione → Classe → nome |
-| Stampare il registro | Edizione → Registro |
+| Dare una data alle attività online | Edizione → Calendario → Attività online |
+| Mandare un promemoria a chi è fermo | Oggi → Allievi da sentire, oppure la pagina dell'allievo |
+| Stampare il registro o scaricarlo in PDF | Edizione → Registro |
+| Scaricare il verbale | Edizione → Attestati |
 
 Le presenze registrate non si possono modificare: controlla gli orari prima di
-inviare.
+inviare. I promemoria sono al massimo uno ogni tre giorni per allievo. Il verbale è una
+traccia: controllalo, completalo e firmalo.
 
 ## Allievo
 
@@ -211,6 +286,11 @@ lezioni ed esercizi, date, cosa manca per l'attestato e discussioni; il tutor AI
 Sul telefono il menu è la barra in basso: le altre voci sono sotto **Menu**. Le risposte si
 salvano da sole. Dal **Catalogo** si iscrive in autonomia ad altri corsi; in **I miei
 ordini** trova le istruzioni per pagare e lo stato dei pagamenti. Chiunque può controllare un attestato su `/verifica`.
+
+In alcuni corsi compare "Sei ancora qui?": finché non conferma, il tempo di studio è
+fermo. La **Scheda del corso** riporta obiettivi e programma, e a volte chiede di
+confermare la lettura. Se dimentica la password la sceglie di nuovo da "Primo accesso o
+password dimenticata?"; nel **Profilo** decide se ricevere le notifiche per email.
 
 ## Ispettore
 

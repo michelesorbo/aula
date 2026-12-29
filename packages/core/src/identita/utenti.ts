@@ -2,6 +2,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Db } from "../../../db/src/client.ts";
 import type { Regione } from "../regioni/tipi.ts";
+import { accodaPosta, postaAttiva } from "../posta/coda.ts";
 import { registraAudit } from "../registro.ts";
 import { cifraPassword, problemaPassword, verificaPassword } from "./password.ts";
 
@@ -62,6 +63,8 @@ function ripulisci(dati: DatiUtente): DatiUtente {
   const email = dati.email.trim().toLowerCase();
   const cf = dati.codiceFiscale?.replace(/\s/g, "").toUpperCase() || null;
   if (nome.length < 2 || nome.length > 120) throw new ErroreUtente("Scrivi nome e cognome.");
+  // Il nome finisce in notifiche, email e attestati: non deve poter portare un link.
+  if (/[<>@/\\]|\bwww\.|https?:/i.test(nome)) throw new ErroreUtente("Nel nome scrivi solo nome e cognome, senza indirizzi o simboli.");
   if (!FORMATO_EMAIL.test(email)) throw new ErroreUtente(`Indirizzo email non valido: ${email || "(vuoto)"}`);
   if (cf && !codiceFiscaleValido(cf)) throw new ErroreUtente(`Codice fiscale non valido: ${cf}`);
   return { ...dati, nome, email, codiceFiscale: cf };
@@ -120,10 +123,12 @@ export async function creaUtente(ruolo: Ruolo, dati: DatiUtente, attore: string,
 export async function aggiornaUtente(id: string, dati: DatiUtente, attore: string, db: Db): Promise<void> {
   const puliti = ripulisci(dati);
   await db.transazione(async (tx) => {
-    const [utente] = await tx.query<{ ruolo: Ruolo }>("SELECT ruolo FROM utenti WHERE id = $1 FOR UPDATE", [id]);
+    const [utente] = await tx.query<{ ruolo: Ruolo; email: string }>("SELECT ruolo, email FROM utenti WHERE id = $1 FOR UPDATE", [id]);
     if (!utente) throw new ErroreUtente("Utente non trovato.");
     await emailLibera(tx, puliti.email, id);
     await scriviDati(tx, id, utente.ruolo, puliti);
+    // Chi ha ricevuto un link al vecchio indirizzo non deve poterlo usare.
+    if (utente.email.toLowerCase() !== puliti.email) await annullaInviti(tx, id);
     await registraAudit(tx, attore, "modifica_utente", { utenteId: id });
   });
 }
@@ -144,30 +149,64 @@ export async function cambiaStatoUtente(id: string, stato: "attivo" | "sospeso",
 // --- Inviti --------------------------------------------------------------------
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
-const ORE_INVITO = 72;
+export const ORE_INVITO = 72;
+/** Attesa tra due link mandati per email allo stesso utente. */
+const MINUTI_TRA_LINK = 5;
+/** Link al giorno che si possono far partire senza la segreteria. */
+const LINK_AL_GIORNO = 5;
+type ScopoInvito = "password" | "email";
 
-/** Crea un link monouso per scegliere la password. I link precedenti non valgono più. */
-export async function creaInvito(utenteId: string, attore: string, db: Db): Promise<string> {
+/** Annulla i link non ancora usati, tutti o solo quelli con lo scopo indicato. */
+async function annullaInviti(tx: Db, utenteId: string, scopo: ScopoInvito | null = null): Promise<void> {
+  await tx.query("DELETE FROM inviti WHERE utente_id = $1 AND usato_il IS NULL AND ($2::text IS NULL OR scopo = $2)", [utenteId, scopo]);
+}
+
+/**
+ * Crea un link monouso per scegliere la password o confermare l'indirizzo. Se lo
+ * crea la segreteria, quelli precedenti con lo stesso scopo non valgono più. Se lo
+ * chiede l'utente restano validi: "password dimenticata" la può premere chiunque
+ * conosca l'email, e non deve poter annullare il link di un altro. `email` solo se
+ * il link viene spedito lì: usarlo dimostra di ricevere quella posta.
+ */
+export async function creaInvito(
+  utenteId: string,
+  attore: string,
+  db: Db,
+  { scopo = "password", email = null }: { scopo?: ScopoInvito; email?: string | null } = {},
+): Promise<string> {
   const token = randomBytes(32).toString("base64url");
   await db.transazione(async (tx) => {
     const [utente] = await tx.query("SELECT 1 FROM utenti WHERE id = $1", [utenteId]);
     if (!utente) throw new ErroreUtente("Utente non trovato.");
-    await tx.query("DELETE FROM inviti WHERE utente_id = $1 AND usato_il IS NULL", [utenteId]);
+    if (attore !== utenteId) await annullaInviti(tx, utenteId, scopo);
     await tx.query(
-      "INSERT INTO inviti (token_hash, utente_id, scade_il, creato_da) VALUES ($1, $2, now() + make_interval(hours => $3), $4)",
-      [hashToken(token), utenteId, ORE_INVITO, attore],
+      "INSERT INTO inviti (token_hash, utente_id, scade_il, creato_da, scopo, email) VALUES ($1, $2, now() + make_interval(hours => $3), $4, $5, $6)",
+      [hashToken(token), utenteId, ORE_INVITO, attore, scopo, email],
     );
-    await registraAudit(tx, attore, "crea_invito", { utenteId });
+    await registraAudit(tx, attore, "crea_invito", { utenteId, scopo, perEmail: email !== null });
   });
   return token;
 }
 
 const SQL_INVITO = `SELECT u.id, u.nome, u.ruolo FROM inviti i JOIN utenti u ON u.id = i.utente_id
-  WHERE i.token_hash = $1 AND i.usato_il IS NULL AND i.scade_il > now() AND u.stato = 'attivo'`;
+  WHERE i.token_hash = $1 AND i.scopo = $2 AND i.usato_il IS NULL AND i.scade_il > now() AND u.stato = 'attivo'
+    AND (i.email IS NULL OR lower(i.email) = lower(u.email))`;
 
-export async function leggiInvito(token: string, db: Db): Promise<{ id: string; nome: string; ruolo: Ruolo } | null> {
-  const [riga] = await db.query<{ id: string; nome: string; ruolo: Ruolo }>(SQL_INVITO, [hashToken(token)]);
+export async function leggiInvito(token: string, db: Db, scopo: ScopoInvito = "password"): Promise<{ id: string; nome: string; ruolo: Ruolo } | null> {
+  const [riga] = await db.query<{ id: string; nome: string; ruolo: Ruolo }>(SQL_INVITO, [hashToken(token), scopo]);
   return riga ?? null;
+}
+
+/** Consuma il link e annulla gli altri con lo stesso scopo. Se era arrivato per email, l'indirizzo risulta confermato. */
+async function consumaInvito(token: string, scopo: ScopoInvito, tx: Db): Promise<string | null> {
+  const [invito] = await tx.query<{ id: string }>(`${SQL_INVITO} FOR UPDATE OF i`, [hashToken(token), scopo]);
+  if (!invito) return null;
+  const [usato] = await tx.query<{ email: string | null }>("UPDATE inviti SET usato_il = now() WHERE token_hash = $1 RETURNING email", [hashToken(token)]);
+  await annullaInviti(tx, invito.id, scopo);
+  if (usato!.email) {
+    await tx.query("UPDATE utenti SET email_verificata_il = now() WHERE id = $1 AND lower(email) = lower($2) AND email_verificata_il IS NULL", [invito.id, usato!.email]);
+  }
+  return invito.id;
 }
 
 export async function usaInvito(token: string, password: string, db: Db): Promise<string> {
@@ -175,12 +214,79 @@ export async function usaInvito(token: string, password: string, db: Db): Promis
   if (problema) throw new ErroreUtente(problema);
   const cifrata = await cifraPassword(password);
   return db.transazione(async (tx) => {
-    const [invito] = await tx.query<{ id: string }>(`${SQL_INVITO} FOR UPDATE OF i`, [hashToken(token)]);
-    if (!invito) throw new ErroreUtente("Il link non è più valido: chiedine uno nuovo alla segreteria.");
-    await tx.query("UPDATE inviti SET usato_il = now() WHERE token_hash = $1", [hashToken(token)]);
-    await tx.query("UPDATE utenti SET password_hash = $2, versione_sessione = versione_sessione + 1 WHERE id = $1", [invito.id, cifrata]);
-    await registraAudit(tx, invito.id, "imposta_password", {});
-    return invito.id;
+    const id = await consumaInvito(token, "password", tx);
+    if (!id) throw new ErroreUtente("Il link non è più valido: chiedine uno nuovo.");
+    await tx.query("UPDATE utenti SET password_hash = $2, versione_sessione = versione_sessione + 1 WHERE id = $1", [id, cifrata]);
+    await registraAudit(tx, id, "imposta_password", {});
+    return id;
+  });
+}
+
+/** Conferma l'indirizzo con il link ricevuto per email. */
+export async function confermaEmail(token: string, db: Db): Promise<void> {
+  await db.transazione(async (tx) => {
+    const id = await consumaInvito(token, "email", tx);
+    if (!id) throw new ErroreUtente("Il link non è più valido: chiedine uno nuovo dal tuo profilo.");
+    await registraAudit(tx, id, "conferma_email", {});
+  });
+}
+
+// --- Link per email --------------------------------------------------------------
+
+/** Link già partiti: nessuno deve poter riempire di messaggi la casella di un altro. */
+async function linkPartiti(utenteId: string, tipo: "invito" | "conferma_email", tx: Db): Promise<{ recente: boolean; troppi: boolean }> {
+  await tx.query("SELECT 1 FROM utenti WHERE id = $1 FOR UPDATE", [utenteId]);
+  const [conti] = await tx.query<{ recenti: number; oggi: number }>(
+    `SELECT count(*) FILTER (WHERE creata_il > now() - make_interval(mins => $3))::int AS recenti, count(*)::int AS oggi
+       FROM posta_in_uscita WHERE utente_id = $1 AND tipo = $2 AND creata_il > now() - interval '24 hours'`,
+    [utenteId, tipo, MINUTI_TRA_LINK],
+  );
+  return { recente: conti!.recenti > 0, troppi: conti!.oggi >= LINK_AL_GIORNO };
+}
+
+/** Manda per email il link per scegliere la password (lo chiede la segreteria). */
+export async function mandaInvito(utenteId: string, attore: string, db: Db): Promise<void> {
+  if (!postaAttiva()) throw new ErroreUtente("L'invio di email non è attivo.");
+  await db.transazione(async (tx) => {
+    if ((await linkPartiti(utenteId, "invito", tx)).recente) throw new ErroreUtente(`Un link è già partito: aspetta ${MINUTI_TRA_LINK} minuti prima di rimandarlo.`);
+    if ((await accodaPosta(tx, [utenteId], "invito", {}, attore)) === 0) throw new ErroreUtente("Utente non trovato o sospeso.");
+    await registraAudit(tx, attore, "manda_invito", { utenteId });
+  });
+}
+
+/** Rimanda all'utente il link per confermare il suo indirizzo. */
+export async function mandaConfermaEmail(utenteId: string, db: Db): Promise<void> {
+  if (!postaAttiva()) throw new ErroreUtente("L'invio di email non è attivo.");
+  await db.transazione(async (tx) => {
+    const { recente, troppi } = await linkPartiti(utenteId, "conferma_email", tx);
+    if (troppi) throw new ErroreUtente("Ti abbiamo già scritto più volte oggi: guarda nella posta indesiderata o chiedi alla segreteria.");
+    if (recente) throw new ErroreUtente(`Ti abbiamo appena scritto: guarda anche nella posta indesiderata, o riprova tra ${MINUTI_TRA_LINK} minuti.`);
+    await accodaPosta(tx, [utenteId], "conferma_email", {}, utenteId);
+  });
+}
+
+const RECUPERO = "(recupero password)";
+const RECUPERI_PER_INDIRIZZO = 10;
+
+/**
+ * Password dimenticata. Non rivela se l'email esiste: chi chiama mostra sempre lo
+ * stesso messaggio. La password attuale resta valida finché il link non si usa.
+ */
+export async function chiediNuovaPassword(email: string, indirizzo: string, db: Db): Promise<void> {
+  if (!postaAttiva()) throw new ErroreUtente("L'invio di email non è attivo: chiedi un link alla segreteria.");
+  const [recenti] = await db.query<{ n: number }>(
+    "SELECT count(*)::int AS n FROM tentativi_accesso WHERE email = $1 AND indirizzo = $2 AND avvenuto_il > now() - make_interval(mins => $3)",
+    [RECUPERO, indirizzo, MINUTI_BLOCCO],
+  );
+  if (recenti!.n >= RECUPERI_PER_INDIRIZZO) throw new ErroreUtente(`Troppe richieste: riprova tra ${MINUTI_BLOCCO} minuti.`);
+  await db.query("INSERT INTO tentativi_accesso (email, indirizzo, riuscito) VALUES ($1, $2, true)", [RECUPERO, indirizzo]);
+  await db.transazione(async (tx) => {
+    const [utente] = await tx.query<{ id: string }>("SELECT id FROM utenti WHERE lower(email) = $1 AND stato = 'attivo'", [email.trim().toLowerCase().slice(0, 200)]);
+    if (!utente) return;
+    const { recente, troppi } = await linkPartiti(utente.id, "invito", tx);
+    if (recente || troppi) return;
+    await accodaPosta(tx, [utente.id], "invito", {}, utente.id);
+    await registraAudit(tx, utente.id, "chiede_nuova_password", {});
   });
 }
 
@@ -189,11 +295,12 @@ export async function cambiaPassword(utenteId: string, attuale: string, nuova: s
   if (!utente || !(await verificaPassword(attuale, utente.password_hash))) throw new ErroreUtente("La password attuale non è corretta.");
   const problema = problemaPassword(nuova);
   if (problema) throw new ErroreUtente(problema);
-  await db.query("UPDATE utenti SET password_hash = $2, versione_sessione = versione_sessione + 1 WHERE id = $1", [
-    utenteId,
-    await cifraPassword(nuova),
-  ]);
-  await registraAudit(db, utenteId, "cambia_password", {});
+  const cifrata = await cifraPassword(nuova);
+  await db.transazione(async (tx) => {
+    await tx.query("UPDATE utenti SET password_hash = $2, versione_sessione = versione_sessione + 1 WHERE id = $1", [utenteId, cifrata]);
+    await annullaInviti(tx, utenteId, "password");
+    await registraAudit(tx, utenteId, "cambia_password", {});
+  });
 }
 
 // --- Accesso -------------------------------------------------------------------
@@ -245,7 +352,7 @@ const REGISTRAZIONE = "(registrazione)";
 /**
  * Account da allievo creato da chi si iscrive da solo. Un'email già presente non
  * viene mai toccata: altrimenti chiunque potrebbe prendersi l'account di un altro.
- * L'email non è verificata: serve il servizio di posta (docs/PIANO-LMS.md, fase 7).
+ * Se la posta è attiva parte il messaggio per confermare l'indirizzo.
  */
 export async function registraAllievo(dati: { nome: string; email: string; password: string }, indirizzo: string, db: Db): Promise<Utente> {
   const problema = problemaPassword(dati.password);
@@ -262,6 +369,7 @@ export async function registraAllievo(dati: { nome: string; email: string; passw
   return db.transazione(async (tx) => {
     const id = await creaUtente("allievo", { nome: dati.nome, email: dati.email }, "registrazione", tx);
     await tx.query("UPDATE utenti SET password_hash = $2, ultimo_accesso = now() WHERE id = $1", [id, cifrata]);
+    await accodaPosta(tx, [id], "conferma_email", {}, id);
     return (await trovaUtente(id, tx))!;
   });
 }

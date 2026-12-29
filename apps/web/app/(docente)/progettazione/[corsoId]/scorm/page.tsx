@@ -5,7 +5,7 @@ import { Campo, Vuoto } from "@/components/Pagina";
 import { getDb, strutturaCorso } from "@/lib/dominio";
 import { TIPI_LEZIONE } from "@/lib/formato";
 import { richiediCorsoModificabile } from "@/lib/permessi";
-import { permessoAnteprima } from "@/lib/sessione";
+import { permessoAnteprima } from "@/lib/permessi-firmati";
 import { eliminaPacchetto, lezioneDaPacchetto } from "../../azioni";
 import Intestazione from "../Intestazione";
 import CaricaPacchetto from "./CaricaPacchetto";

@@ -1,7 +1,7 @@
 "use server";
 
-import { cambiaPassword, ErroreUtente, getDb, trovaUtente } from "@/lib/dominio";
-import { tenta, type Esito } from "@/lib/modulo";
+import { cambiaPassword, ErroreUtente, getDb, mandaConfermaEmail, trovaUtente } from "@/lib/dominio";
+import { spunta, tenta, type Esito } from "@/lib/modulo";
 import { impostaSessione, richiediRuolo } from "@/lib/sessione";
 
 export async function nuovaPassword(_precedente: Esito, dati: FormData): Promise<Esito> {
@@ -14,5 +14,20 @@ export async function nuovaPassword(_precedente: Esito, dati: FormData): Promise
     // Le altre sessioni aperte si chiudono; questa prosegue.
     await impostaSessione((await trovaUtente(sessione.id, db))!);
     return { ok: "Password cambiata. Gli altri dispositivi sono stati disconnessi." };
+  });
+}
+
+export async function rimandaConferma(_precedente: Esito): Promise<Esito> {
+  return tenta(async () => {
+    const sessione = await richiediRuolo("allievo", "docente", "amministratore", "ispettore");
+    await mandaConfermaEmail(sessione.id, await getDb());
+    return { ok: "Link in arrivo: guarda la posta, anche quella indesiderata." };
+  });
+}
+
+export async function salvaNotificheEmail(_precedente: Esito, dati: FormData): Promise<Esito> {
+  return tenta(async () => {
+    const sessione = await richiediRuolo("allievo", "docente", "amministratore", "ispettore");
+    await (await getDb()).query("UPDATE utenti SET email_notifiche = $2 WHERE id = $1", [sessione.id, spunta(dati, "notifiche")]);
   });
 }

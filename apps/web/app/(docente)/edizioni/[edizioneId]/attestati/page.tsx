@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Modulo from "@/components/Modulo";
 import { Campo, Stato, Vuoto } from "@/components/Pagina";
-import { getDb, layoutDelCorso, requisitiAttestato, risultatiGradimento } from "@/lib/dominio";
+import { getDb, layoutDelCorso, requisitiAttestato, risultatiGradimento, verbaleVerifica } from "@/lib/dominio";
 import { data } from "@/lib/formato";
 import { richiediEdizione } from "@/lib/permessi";
 import { emetti, revoca } from "../../azioni";
@@ -16,7 +16,7 @@ export default async function AttestatiEdizione({ params }: { params: Promise<{ 
   const { sessione, edizione } = await richiediEdizione((await params).edizioneId);
   const admin = sessione.ruolo === "amministratore";
   const db = await getDb();
-  const [iscritti, revocati, gradimento, layout] = await Promise.all([
+  const [iscritti, revocati, gradimento, layout, verbale] = await Promise.all([
     db.query<Riga>(
       `SELECT a.id, a.nome, t.id AS attestato, t.emesso_il FROM iscrizioni i JOIN allievi a ON a.id = i.allievo_id
          LEFT JOIN attestati t ON t.edizione_id = i.edizione_id AND t.allievo_id = a.id AND t.revocato_il IS NULL WHERE i.edizione_id = $1 ORDER BY a.nome`,
@@ -28,13 +28,20 @@ export default async function AttestatiEdizione({ params }: { params: Promise<{ 
     ),
     risultatiGradimento(edizione.id, db),
     layoutDelCorso(edizione.corso_id, db),
+    verbaleVerifica(edizione.id, db),
   ]);
   const daCompilare = layout?.disegno.campi.filter((c) => c.compilazione === "emissione") ?? [];
   const righe = await Promise.all(iscritti.map(async (i) => ({ ...i, requisiti: i.attestato ? [] : await requisitiAttestato(edizione.id, i.id, db) })));
 
   return (
     <>
-      <Intestazione edizione={edizione} ruolo={sessione.ruolo} />
+      <Intestazione edizione={edizione} ruolo={sessione.ruolo}>
+        {verbale && (
+          <a className="pulsante secondario" href={`/edizioni/${edizione.id}/verbale`}>
+            Verbale della verifica finale
+          </a>
+        )}
+      </Intestazione>
       <h2 style={{ marginTop: 0 }}>Attestati</h2>
       {!admin && sessione.ruolo === "docente" && <p className="nota">Gli attestati li emette la segreteria, quando ci sono tutti i requisiti.</p>}
       {sessione.ruolo !== "ispettore" && (

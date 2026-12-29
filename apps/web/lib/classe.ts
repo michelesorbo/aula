@@ -1,6 +1,6 @@
 // Situazione della classe: una riga per iscritto. La usano la pagina
 // dell'edizione, il registro e le esportazioni.
-import { generaReportFrequenza, getDb, percorsoAllievo, totaliReport, type Percorso, type RigaReportFrequenza } from "@/lib/dominio";
+import { generaReportFrequenza, getDb, percentualeFrequenza, percorsoAllievo, totaliReport, type Percorso, type RigaReportFrequenza } from "@/lib/dominio";
 import type { Edizione } from "@/lib/permessi";
 
 export type AllievoClasse = {
@@ -29,7 +29,7 @@ export async function leggiClasse(edizione: Edizione, allievoId: string | null =
       const totali = totaliReport(report);
       return {
         id: a.id, nome: a.nome, email: a.email, codiceFiscale: a.codice_fiscale, ultimoAccesso: a.ultimo_accesso,
-        percorso, report, totali, frequenza: Math.floor((totali.totale / (edizione.ore_totali * 60)) * 100),
+        percorso, report, totali, frequenza: percentualeFrequenza(totali.totale, edizione.ore_totali),
       };
     }),
   );

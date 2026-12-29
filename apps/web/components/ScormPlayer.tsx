@@ -1,29 +1,75 @@
 "use client";
 
-// Lettore SCORM: espone l'API (SCORM 1.2: window.API, 2004: window.API_1484_11)
-// con scorm-again e carica lo SCO in un iframe della stessa origine.
-// I commit vanno a /api/scorm/[tentativoId]/commit.
-//
-// Limite noto: lo SCO gira nella stessa origine della piattaforma, quindi il suo
-// codice potrebbe chiamare le API di Aula con la sessione dell'allievo. Per
-// pacchetti di fornitori non fidati servirebbe un'origine separata con
-// scorm-again/cross-frame-api.
-import { useEffect, useState } from "react";
+// Lettore SCORM. Due modi, scelti dal server (lib/origine-scorm.ts):
+// - origine separata: il contenuto e l'API girano su un altro indirizzo, senza
+//   sessione. Qui c'è solo la cornice. È il modo giusto per i pacchetti di terzi.
+// - stessa origine: l'API (SCORM 1.2: window.API, 2004: window.API_1484_11) sta in
+//   questa pagina e i commit vanno a /api/scorm/[tentativoId]/commit. Il codice
+//   del pacchetto potrebbe chiamare le API di Aula con la sessione dell'allievo:
+//   va bene solo per pacchetti fidati.
+// Se la Regione lo prevede (CAL-03), ogni tanto si chiede all'allievo di
+// confermare la presenza: la richiesta sta sempre in Aula, fuori dal contenuto.
+import { useEffect, useRef, useState } from "react";
+import VerificaPresenza, { type RichiestaAperta } from "@/components/VerificaPresenza";
+import type { ImpostazioniVerifica, VersioneScorm } from "@/lib/dominio";
 
+type Contenuto = {
+  tentativoId: string;
+  versione: VersioneScorm;
+  urlAvvio: string;
+  /** Dati con cui parte lo SCO, preparati dal server (cmiPerAvvio). */
+  cmi: Record<string, unknown>;
+};
 type Props = {
   tentativoId: string;
-  versione: "1.2" | "2004";
-  urlAvvio: string;
-  cmiIniziale: Record<string, unknown>;
-  allievo: { id: string; nome: string };
+  contenuto: Contenuto | { esterno: string };
+  /** Conferma della presenza (CAL-03); null se la Regione non la prevede. */
+  verifica: { impostazioni: ImpostazioniVerifica; aperta: RichiestaAperta | null; trascorsi: number } | null;
 };
 
+export default function ScormPlayer({ tentativoId, contenuto, verifica }: Props) {
+  const [avviato, setAvviato] = useState(false);
+  // Il primo resta: se la pagina si aggiorna, il contenuto aperto non deve ripartire.
+  const [aperto] = useState(contenuto);
+  return (
+    <>
+      {"esterno" in aperto ? <Esterno url={aperto.esterno} suAvvio={setAvviato} /> : <Interno {...aperto} suAvvio={setAvviato} />}
+      {verifica && <VerificaPresenza tentativoId={tentativoId} impostazioni={verifica.impostazioni} aperta={verifica.aperta} trascorsi={verifica.trascorsi} attiva={avviato} />}
+    </>
+  );
+}
+
+type SuAvvio = { suAvvio: (avviato: boolean) => void };
+
+function Esterno({ url, suAvvio }: { url: string } & SuAvvio) {
+  const cornice = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    const origine = new URL(url).origin;
+    const ascolta = (evento: MessageEvent<unknown>) => {
+      if (evento.origin !== origine || evento.source !== cornice.current?.contentWindow) return;
+      if ((evento.data as { tipo?: unknown } | null)?.tipo === "aula:avviato") suAvvio(true);
+    };
+    window.addEventListener("message", ascolta);
+    // Il contenuto parte solo quando c'è chi ascolta: il messaggio di avvio non va perso.
+    if (cornice.current) cornice.current.src = url;
+    return () => window.removeEventListener("message", ascolta);
+  }, [url, suAvvio]);
+  return (
+    <iframe
+      ref={cornice}
+      title="Contenuto del corso"
+      className="lettore-scorm"
+      // allow-same-origin è l'origine dei contenuti, non quella di Aula. Senza
+      // allow-top-navigation il contenuto non può portare via la pagina.
+      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+      referrerPolicy="no-referrer"
+    />
+  );
+}
+
 type FinestraScorm = Window & { API?: unknown; API_1484_11?: unknown };
-type Oggetto = Record<string, unknown>;
 
-const oggetto = (v: unknown): Oggetto => (v !== null && typeof v === "object" && !Array.isArray(v) ? { ...(v as Oggetto) } : {});
-
-export default function ScormPlayer({ tentativoId, versione, urlAvvio, cmiIniziale, allievo }: Props) {
+function Interno({ tentativoId, versione, urlAvvio, cmi, suAvvio }: Contenuto & SuAvvio) {
   const [pronto, setPronto] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
 
@@ -37,26 +83,27 @@ export default function ScormPlayer({ tentativoId, versione, urlAvvio, cmiInizia
       dataCommitFormat: "json" as const,
       logLevel: 4 as const,
     };
-    const registraAvvio = () => void fetch(`/api/scorm/${tentativoId}/avvio`, { method: "POST" });
-    const cmi = oggetto(cmiIniziale);
-    const riprende = typeof cmi.suspend_data === "string" && cmi.suspend_data !== "";
+    // La conferma della presenza conta il tempo da quando il server ha registrato l'avvio.
+    const registraAvvio = () =>
+      void fetch(`/api/scorm/${tentativoId}/avvio`, { method: "POST" })
+        .catch(() => undefined)
+        .finally(() => {
+          if (attivo) suAvvio(true);
+        });
 
     (async () => {
       if (versione === "1.2") {
         const { Scorm12API } = await import("scorm-again/scorm12");
         if (!attivo) return;
         const api = new Scorm12API(impostazioni);
-        const core = oggetto(cmi.core);
-        delete core.session_time; // vale per la singola sessione: non si ricarica
-        api.loadFromJSON({ ...cmi, core: { ...core, student_id: allievo.id, student_name: allievo.nome, entry: riprende ? "resume" : "ab-initio" } });
+        api.loadFromJSON(cmi);
         api.on("LMSInitialize", registraAvvio);
         finestra.API = api;
       } else {
         const { Scorm2004API } = await import("scorm-again/scorm2004");
         if (!attivo) return;
         const api = new Scorm2004API(impostazioni);
-        delete cmi.session_time;
-        api.loadFromJSON({ ...cmi, learner_id: allievo.id, learner_name: allievo.nome, entry: riprende ? "resume" : "ab-initio" });
+        api.loadFromJSON(cmi);
         api.on("Initialize", registraAvvio);
         finestra.API_1484_11 = api;
       }
@@ -70,7 +117,7 @@ export default function ScormPlayer({ tentativoId, versione, urlAvvio, cmiInizia
       delete finestra.API;
       delete finestra.API_1484_11;
     };
-  }, [tentativoId, versione, cmiIniziale, allievo.id, allievo.nome]);
+  }, [tentativoId, versione, cmi, suAvvio]);
 
   if (errore) return <p className="errore">Impossibile avviare il contenuto: {errore}</p>;
   if (!pronto) return <p>Caricamento del contenuto...</p>;

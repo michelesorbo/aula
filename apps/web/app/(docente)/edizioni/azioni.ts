@@ -3,7 +3,8 @@
 import { redirect } from "next/navigation";
 import {
   aggiornaEdizione, aggiornaSessioneLive, annullaIscrizione, chiudiLezioneLive, creaSessioneLive, eliminaSessioneLive, emettiAttestato, ErroreUtente, getDb,
-  iscrittiEdizione, iscrivi, leggiAttestato, leggiImporto, notifica, registraAppello, registraAudit, revocaAttestato, salvaIscrizioneOnline, type DatiSessione,
+  iscrittiEdizione, iscrivi, leggiAttestato, leggiImporto, notifica, registraAppello, registraAudit, revocaAttestato, salvaCalendarioAsincrono, salvaIscrizioneOnline, sollecitaAllievo,
+  type DatiSessione,
 } from "@/lib/dominio";
 import { dataOra, istanteItaliano } from "@/lib/formato";
 import { trovaSessioneLive } from "@/lib/letture";
@@ -181,6 +182,18 @@ export async function appello(_precedente: Esito, dati: FormData): Promise<Esito
   });
 }
 
+/** Date delle attività online (CAM-06): un campo "giorno-<lezione>" per lezione, vuoto = nessuna data. */
+export async function salvaAttivitaOnline(_precedente: Esito, dati: FormData): Promise<Esito> {
+  return tenta(async () => {
+    const { sessione, edizione } = await richiediGestioneEdizione(campo(dati, "edizioneId", 60));
+    const voci = [...dati.keys()]
+      .filter((n) => n.startsWith("giorno-"))
+      .map((n) => ({ lezioneId: uuid(n.slice(7)), giorno: campo(dati, n, 10) ? giorno(dati, n, "Giorno") : null }));
+    const cambiate = await salvaCalendarioAsincrono(edizione.id, voci, sessione.id, await getDb());
+    return { ok: cambiate === 0 ? "Nessuna data cambiata." : "Date salvate." };
+  });
+}
+
 // --- Comunicazioni ------------------------------------------------------------------------
 
 export async function pubblicaAvviso(_precedente: Esito, dati: FormData): Promise<Esito> {
@@ -205,5 +218,14 @@ export async function eliminaAvviso(_precedente: Esito, dati: FormData): Promise
     const tolti = await db.query<{ titolo: string }>("DELETE FROM avvisi WHERE id = $1 AND edizione_id = $2 RETURNING titolo", [uuid(campo(dati, "avvisoId", 40)), edizione.id]);
     if (tolti[0]) await registraAudit(db, sessione.id, "elimina_avviso", { edizioneId: edizione.id, titolo: tolti[0].titolo });
     return { ok: "Avviso eliminato." };
+  });
+}
+
+/** Promemoria a un allievo fermo: notifica in Aula e, se la posta è attiva, email. */
+export async function mandaPromemoria(_precedente: Esito, dati: FormData): Promise<Esito> {
+  return tenta(async () => {
+    const { sessione, edizione } = await richiediGestioneEdizione(campo(dati, "edizioneId", 60));
+    const email = await sollecitaAllievo(edizione.id, campo(dati, "allievoId", 20), sessione.id, await getDb());
+    return { ok: email ? "Promemoria mandato in Aula. Parte anche un'email." : "Promemoria mandato in Aula. L'invio di email non è attivo." };
   });
 }

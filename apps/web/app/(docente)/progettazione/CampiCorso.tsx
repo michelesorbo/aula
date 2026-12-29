@@ -19,6 +19,9 @@ export default function CampiCorso({ corso, breve }: { corso?: DatiCorso; breve?
         <Campo nome="Frequenza minima (%)" aiuto="Serve per l'attestato. I corsi sicurezza chiedono il 90%.">
           <input type="number" name="soglia_frequenza" min={0} max={100} defaultValue={corso?.soglia_frequenza ?? 90} required />
         </Campo>
+        <Campo nome="Ore di teoria" aiuto="Servono a controllare la quota di formazione a distanza. Vuoto: controllo non fatto.">
+          <input type="number" name="ore_teoria" min={0} max={2000} defaultValue={corso?.ore_teoria ?? ""} />
+        </Campo>
         <Campo nome="Test previsti">
           <input type="number" name="test_previsti" min={0} max={100} defaultValue={corso?.test_previsti ?? 1} required />
         </Campo>
@@ -30,6 +33,18 @@ export default function CampiCorso({ corso, breve }: { corso?: DatiCorso; breve?
         </Campo>
       </div>
       <Spunta nome="sequenziale" attiva={corso?.sequenziale ?? false} testo="Lezioni in ordine obbligato" aiuto="L'allievo apre una lezione solo dopo aver completato le precedenti obbligatorie." />
+      <Spunta
+        nome="verifica_con_frequenza"
+        attiva={corso?.verifica_con_frequenza ?? false}
+        testo="Verifica finale solo con la frequenza minima"
+        aiuto="Senza la frequenza richiesta l'allievo non può iniziarla. Obbligatorio per i corsi sulla sicurezza."
+      />
+      <Spunta
+        nome="presa_visione"
+        attiva={corso?.presa_visione ?? false}
+        testo="Chiedi la presa visione della scheda del corso"
+        aiuto="L'allievo conferma di aver letto obiettivi e programma. Obbligatorio per i corsi sulla sicurezza."
+      />
       <Spunta nome="regolamentato" attiva={corso?.regolamentato ?? false} testo="Percorso per una professione regolamentata" aiuto="Cambia le quote di formazione a distanza ammesse." />
     </div>
   );

@@ -1,5 +1,5 @@
 import type { RigaReportFrequenza } from "@/lib/dominio";
-import { data } from "@/lib/formato";
+import { data, giaContati } from "@/lib/formato";
 
 /** Collegamenti di un allievo, uno per riga, con giorno, fascia oraria e durata (CAL-04). */
 export default function TabellaFrequenza({ righe }: { righe: readonly RigaReportFrequenza[] }) {
@@ -23,7 +23,7 @@ export default function TabellaFrequenza({ righe }: { righe: readonly RigaReport
               <td>{r.fasciaOraria}</td>
               <td className="numero">{r.durataMinuti}</td>
               <td>{r.modalita}</td>
-              <td>{r.attivita}</td>
+              <td>{r.attivita}{giaContati(r)}</td>
             </tr>
           ))}
         </tbody>

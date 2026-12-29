@@ -13,6 +13,7 @@ import { richiediRuolo } from "@/lib/sessione";
 const TEMI = ["blu", "verde", "ambra", "corallo", "viola", "ardesia"] as const;
 
 function datiCorso(dati: FormData): DatiCorso {
+  const oreTotali = numero(dati, "ore_totali", "Ore totali", 1, 2000);
   return {
     titolo: obbligatorio(dati, "titolo", "Titolo", 200),
     descrizione: campo(dati, "descrizione"),
@@ -20,7 +21,8 @@ function datiCorso(dati: FormData): DatiCorso {
     regione: scelta(dati, "regione", ["Calabria", "Campania", "Piemonte"]),
     tipo: scelta(dati, "tipo", ["finanziato", "autofinanziato", "riconosciuto"]),
     regolamentato: spunta(dati, "regolamentato"),
-    ore_totali: numero(dati, "ore_totali", "Ore totali", 1, 2000),
+    ore_totali: oreTotali,
+    ore_teoria: campo(dati, "ore_teoria") === "" ? null : numero(dati, "ore_teoria", "Ore di teoria", 0, oreTotali),
     test_previsti: numero(dati, "test_previsti", "Test previsti", 0, 100),
     stato: scelta(dati, "stato", ["bozza", "pubblicato", "archiviato"]),
     modalita: scelta(dati, "modalita", ["presenza", "videoconferenza", "e-learning", "mista"]),
@@ -28,6 +30,8 @@ function datiCorso(dati: FormData): DatiCorso {
     tema: scelta(dati, "tema", TEMI),
     sequenziale: spunta(dati, "sequenziale"),
     soglia_frequenza: numero(dati, "soglia_frequenza", "Frequenza minima", 0, 100),
+    verifica_con_frequenza: spunta(dati, "verifica_con_frequenza"),
+    presa_visione: spunta(dati, "presa_visione"),
   };
 }
 

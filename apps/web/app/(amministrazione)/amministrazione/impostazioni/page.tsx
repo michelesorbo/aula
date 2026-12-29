@@ -1,16 +1,22 @@
 import type { Metadata } from "next";
 import Modulo from "@/components/Modulo";
 import { Campo, Spunta, Titolo } from "@/components/Pagina";
-import { getDb, leggiImpostazioni } from "@/lib/dominio";
+import { getDb, leggiConfigPosta, leggiImpostazioni, riepilogoPosta, statoBackup } from "@/lib/dominio";
+import { dataOra } from "@/lib/formato";
+import { leggiOrigineScorm } from "@/lib/origine-scorm";
 import { richiediRuolo } from "@/lib/sessione";
 import { statoStripe } from "@/lib/vendite";
 import { avvisoPerTutti, salvaCatalogo, salvaEnte } from "../azioni";
 
 export const metadata: Metadata = { title: "Impostazioni" };
 
+const TIPI_POSTA = { invito: "link di accesso", conferma_email: "conferma dell'indirizzo", notifica: "notifica", sollecito: "promemoria" };
+
 export default async function Impostazioni() {
   await richiediRuolo("amministratore");
-  const { ente, privacy, condizioni, vendite, condizioniVendita } = await leggiImpostazioni(await getDb());
+  const db = await getDb();
+  const [{ ente, privacy, condizioni, vendite, condizioniVendita }, posta, backup] = await Promise.all([leggiImpostazioni(db), riepilogoPosta(db), statoBackup(db)]);
+  const configPosta = leggiConfigPosta();
   return (
     <>
       <Titolo titolo="Impostazioni" sotto="I dati dell'ente compaiono sugli attestati e nei fascicoli." />
@@ -78,6 +84,50 @@ export default async function Impostazioni() {
               <textarea name="condizioniVendita" rows={8} defaultValue={condizioniVendita.testo} required />
             </Campo>
           </Modulo>
+        </section>
+        <section className="scheda">
+          <h2>Pacchetti SCORM</h2>
+          <p>Il contenuto dei pacchetti gira {leggiOrigineScorm().stato}</p>
+        </section>
+        <section className="scheda">
+          <h2>Email</h2>
+          <p>Invio di email: {configPosta.stato}</p>
+          {configPosta.config && (
+            <>
+              <p className="nota">
+                Negli ultimi 7 giorni {posta.inviate} spedite; in coda {posta.inCoda}. Le spedisce ogni minuto il servizio in background: se la coda non si svuota, controlla che sia acceso e che abbia
+                AULA_SMTP_URL.
+              </p>
+              {posta.scartate.length > 0 && (
+                <>
+                  <h3>Non consegnate</h3>
+                  <ul>
+                    {posta.scartate.map((s) => (
+                      <li key={s.id}>
+                        {dataOra(s.quando)} · {s.utenteId} · {TIPI_POSTA[s.tipo]}: {s.motivo}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </>
+          )}
+        </section>
+        <section className="scheda">
+          <h2>Backup</h2>
+          {backup.ultimo ? (
+            <>
+              <p>
+                Ultimo backup: {dataOra(backup.ultimo.quando)}, {backup.ultimo.esito}
+                {backup.ultimo.mancanti > 0 && `. Mancano ${backup.ultimo.mancanti} file citati dal database: i nomi sono nel Registro attività, cercando «backup»`}
+                {backup.ultimo.errore && `. Errore: ${backup.ultimo.errore}`}
+              </p>
+              <p className="nota">Ultimo completo: {backup.riuscitoIl ? dataOra(backup.riuscitoIl) : "mai"}.</p>
+            </>
+          ) : (
+            <p>Non risulta nessun backup.</p>
+          )}
+          {backup.inRitardo && <p className="messaggio avviso">Da più di un giorno manca un backup completo: controlla che il servizio in background sia acceso.</p>}
         </section>
         <section className="scheda">
           <h2>Avviso per tutti</h2>
