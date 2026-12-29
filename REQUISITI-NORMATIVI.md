@@ -93,7 +93,7 @@ fonti.
 | ASR-02 | Corsi conformi a SCORM o equivalente | parte IV, 3.3.2 | generatore e lettore SCORM | |
 | ASR-03 | Frequenza di almeno il 90% per la verifica finale | parte I, 3 e) | soglia per corso, controllata all'emissione dell'attestato | non blocca l'avvio della verifica |
 | ASR-04 | Almeno 30 domande (10 negli aggiornamenti), 3 alternative, soglia 70% | parte IV, 6 | avvisi nell'editor | avvisi, non blocchi |
-| ASR-05 | Contenuto dell'attestato | parte I, 6 | `attestati` | firma a mano sulla stampa |
+| ASR-05 | Contenuto dell'attestato | parte I, 6 | `attestati`; un layout si può usare solo se ha i contenuti obbligatori | firma a mano sulla stampa |
 | ASR-06 | Verbale della verifica e fascicolo conservato 10 anni | parte I, 5 e 7 | registro dell'edizione, stampabile | manca il verbale; la conservazione dipende dai backup |
 | ASR-07 | Gradimento anonimo | parte IV, 5 | `risposte_gradimento` | risultati da 3 risposte in su |
 | ASR-08 | Scheda progettuale con presa visione | parte IV, 3.3.4 | obiettivi e programma nella pagina del corso | manca la presa visione per corso |

@@ -69,10 +69,26 @@ email, informativa, regole regionali.
 | Dare accesso a un ispettore | Utenti → Nuovo utente → Ispettore, con regione e scadenza |
 | Aprire una classe | Edizioni → Nuova edizione, poi Impostazioni per iscrivere gli allievi |
 | Emettere o revocare un attestato | Edizione → Attestati |
+| Preparare i layout degli attestati | Layout attestati |
 | Scaricare i dati | Report → Scarica i dati |
 | Sapere chi ha fatto cosa | Registro attività |
 | Mettere un corso nel catalogo | Edizione → Impostazioni → Iscrizioni online |
 | Registrare un bonifico, annullare, rimborsare | Ordini |
+
+**Preparare i layout degli attestati**
+
+1. In **Layout attestati** scrivi un nome, scegli da quale modello partire e premi
+   "Crea e apri l'editor".
+2. Nell'editor sposta gli elementi, cambia testi e colori, carica i loghi. "Prova con
+   testi lunghi" mostra se nomi e titoli lunghi ci stanno. Poi salva.
+3. Premi "Dichiara di default": da quel momento il layout si può scegliere in ogni
+   corso. Puoi averne quanti ne vuoi.
+4. Con "Rendi principale" ne indichi uno solo, usato dai corsi che non hanno scelto.
+   Senza un principale resta l'aspetto classico di Aula.
+
+Un layout si può dichiarare di default solo se contiene i dati obbligatori
+dell'attestato, il numero e il codice di verifica: se manca qualcosa, Aula dice cosa.
+Gli attestati già emessi non cambiano mai, nemmeno se modifichi o elimini il layout.
 
 **Vendere un corso, o aprirlo a tutti**
 
@@ -140,6 +156,15 @@ Scegli un file JPG, PNG o WebP, meglio se orizzontale e largo almeno 1200 pixel:
 salva subito e Aula lo rimpicciolisce da sola. Il titolo del corso è già scritto sopra,
 quindi evita immagini con testo. Senza immagine si vede il colore del corso. La
 copertina è pubblica come il catalogo: usa immagini di cui hai i diritti.
+
+**Scegliere o personalizzare l'attestato.** Corso → Attestato. Scegli uno dei layout di
+default, oppure creane uno solo per questo corso, anche partendo da una copia, e poi
+premi "Usa questo". Vale per gli attestati emessi da quel momento.
+
+Nell'editor, **Campi personalizzati** aggiunge dati che Aula non ha, ad esempio il
+settore o il voto finale. Un campo può avere lo stesso valore su tutti gli attestati
+oppure essere compilato a ogni emissione: in questo caso Aula lo chiede in Edizione →
+Attestati. Ricordati di metterlo anche sul foglio.
 
 | Tipo | Cosa contiene |
 | --- | --- |

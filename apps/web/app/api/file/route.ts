@@ -1,5 +1,7 @@
 // Caricamento di un file. ?corso=<id>: materiale di un corso che si può
 // modificare. ?copertina=<id>: immagine di copertina dello stesso corso.
+// ?logo=<id>: immagine per i layout degli attestati del corso; ?logo=piattaforma
+// per quelli di tutti, solo l'amministratore.
 // ?lezione=<id>: consegna di un allievo per un compito.
 import { getDb, impostaCopertina } from "@/lib/dominio";
 import { cancellaFile, rispondi, salvaFile } from "@/lib/archivio";
@@ -28,6 +30,13 @@ export async function POST(request: Request): Promise<Response> {
       const vecchio = await impostaCopertina(copertinaDi, file.id, sessione.id, await getDb());
       if (vecchio) await cancellaFile(vecchio);
       return Response.json({ id: file.id });
+    }
+
+    const logoDi = parametri.get("logo");
+    if (logoDi) {
+      const corso = logoDi === "piattaforma" ? null : logoDi;
+      if (!(corso === null ? sessione.ruolo === "amministratore" : await puoModificareCorso(sessione, corso))) return vietato("Non puoi modificare questo layout.");
+      return Response.json(await salvaFile(request, { uso: "logo", corsoId: corso, utenteId: sessione.id }));
     }
 
     const lezioneId = uuid(parametri.get("lezione"));

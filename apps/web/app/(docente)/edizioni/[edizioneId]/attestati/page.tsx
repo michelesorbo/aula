@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Modulo from "@/components/Modulo";
 import { Campo, Stato, Vuoto } from "@/components/Pagina";
-import { getDb, requisitiAttestato, risultatiGradimento } from "@/lib/dominio";
+import { getDb, layoutDelCorso, requisitiAttestato, risultatiGradimento } from "@/lib/dominio";
 import { data } from "@/lib/formato";
 import { richiediEdizione } from "@/lib/permessi";
 import { emetti, revoca } from "../../azioni";
@@ -16,7 +16,7 @@ export default async function AttestatiEdizione({ params }: { params: Promise<{ 
   const { sessione, edizione } = await richiediEdizione((await params).edizioneId);
   const admin = sessione.ruolo === "amministratore";
   const db = await getDb();
-  const [iscritti, revocati, gradimento] = await Promise.all([
+  const [iscritti, revocati, gradimento, layout] = await Promise.all([
     db.query<Riga>(
       `SELECT a.id, a.nome, t.id AS attestato, t.emesso_il FROM iscrizioni i JOIN allievi a ON a.id = i.allievo_id
          LEFT JOIN attestati t ON t.edizione_id = i.edizione_id AND t.allievo_id = a.id AND t.revocato_il IS NULL WHERE i.edizione_id = $1 ORDER BY a.nome`,
@@ -27,7 +27,9 @@ export default async function AttestatiEdizione({ params }: { params: Promise<{ 
       [edizione.id],
     ),
     risultatiGradimento(edizione.id, db),
+    layoutDelCorso(edizione.corso_id, db),
   ]);
+  const daCompilare = layout?.disegno.campi.filter((c) => c.compilazione === "emissione") ?? [];
   const righe = await Promise.all(iscritti.map(async (i) => ({ ...i, requisiti: i.attestato ? [] : await requisitiAttestato(edizione.id, i.id, db) })));
 
   return (
@@ -35,6 +37,11 @@ export default async function AttestatiEdizione({ params }: { params: Promise<{ 
       <Intestazione edizione={edizione} ruolo={sessione.ruolo} />
       <h2 style={{ marginTop: 0 }}>Attestati</h2>
       {!admin && sessione.ruolo === "docente" && <p className="nota">Gli attestati li emette la segreteria, quando ci sono tutti i requisiti.</p>}
+      {sessione.ruolo !== "ispettore" && (
+        <p className="nota">
+          I prossimi attestati useranno {layout ? `il layout "${layout.nome}"` : "l'aspetto classico di Aula"}. <Link href={`/progettazione/${edizione.corso_id}/attestato`}>Cambia layout</Link>
+        </p>
+      )}
       {righe.length === 0 ? (
         <Vuoto titolo="Nessun iscritto" />
       ) : (
@@ -73,7 +80,20 @@ export default async function AttestatiEdizione({ params }: { params: Promise<{ 
                     )}
                   </>
                 ) : mancanti.length === 0 ? (
-                  admin ? (
+                  admin && daCompilare.length > 0 ? (
+                    <details>
+                      <summary style={{ cursor: "pointer" }}>Emetti attestato</summary>
+                      <div style={{ marginTop: ".5rem" }}>
+                        <Modulo azione={emetti} stile="piccolo" invio="Emetti attestato" valori={{ edizioneId: edizione.id, allievoId: r.id }}>
+                          {daCompilare.map((c) => (
+                            <Campo key={c.chiave} nome={c.obbligatorio ? c.etichetta : `${c.etichetta} (facoltativo)`}>
+                              <input name={`campo-${c.chiave}`} defaultValue={c.valore} maxLength={300} required={c.obbligatorio} />
+                            </Campo>
+                          ))}
+                        </Modulo>
+                      </div>
+                    </details>
+                  ) : admin ? (
                     <Modulo azione={emetti} compatto stile="piccolo" invio="Emetti attestato" valori={{ edizioneId: edizione.id, allievoId: r.id }} />
                   ) : (
                     <Stato stato="attiva" testo="Pronto" />

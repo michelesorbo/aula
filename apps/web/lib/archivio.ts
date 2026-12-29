@@ -1,4 +1,4 @@
-// File caricati: materiali delle lezioni, consegne degli allievi, copertine dei corsi.
+// File caricati: materiali delle lezioni, consegne degli allievi, copertine dei corsi, loghi degli attestati.
 // Il tipo lo decide il server dall'estensione, mai il browser. Niente SVG o
 // HTML: potrebbero eseguire codice nell'origine di Aula.
 import { randomUUID } from "node:crypto";
@@ -10,6 +10,7 @@ import type { ReadableStream as FlussoWeb } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
 import { ErroreUtente, getDb, radiceProgetto, tipoImmagine } from "@/lib/dominio";
 import { peso } from "@/lib/formato";
+import type { UsoFile } from "@/lib/permessi";
 
 export const TIPI_FILE: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
@@ -25,6 +26,7 @@ export const TIPI_FILE: Record<string, string> = {
 export const MASSIMO_MATERIALE = 200 * 1024 * 1024;
 export const MASSIMO_CONSEGNA = 20 * 1024 * 1024;
 export const MASSIMO_COPERTINA = 5 * 1024 * 1024;
+export const MASSIMO_LOGO = 5 * 1024 * 1024;
 export const MASSIMO_SCORM = 200 * 1024 * 1024;
 
 export const cartellaFile = () => path.resolve(radiceProgetto(), process.env.CARTELLA_FILE || path.join(".aula", "file"));
@@ -66,7 +68,7 @@ export function nomeFile(request: Request): string {
   return nome;
 }
 
-const MASSIMI = { materiale: MASSIMO_MATERIALE, consegna: MASSIMO_CONSEGNA, copertina: MASSIMO_COPERTINA };
+const MASSIMI: Record<UsoFile, number> = { materiale: MASSIMO_MATERIALE, consegna: MASSIMO_CONSEGNA, copertina: MASSIMO_COPERTINA, logo: MASSIMO_LOGO };
 
 async function leggiTipoImmagine(percorso: string): Promise<string | null> {
   const file = await open(percorso);
@@ -80,16 +82,17 @@ async function leggiTipoImmagine(percorso: string): Promise<string | null> {
 
 export async function salvaFile(
   request: Request,
-  dati: { uso: "materiale" | "consegna" | "copertina"; corsoId: string | null; utenteId: string },
+  dati: { uso: UsoFile; corsoId: string | null; utenteId: string },
 ): Promise<{ id: string; nome: string; url: string }> {
   const nome = nomeFile(request);
-  const soloImmagini = "Per la copertina serve un'immagine JPG, PNG o WebP.";
+  const immagine = dati.uso === "copertina" || dati.uso === "logo";
+  const soloImmagini = "Qui serve un'immagine JPG, PNG o WebP.";
   let tipo: string | null | undefined = TIPI_FILE[path.extname(nome).slice(1).toLowerCase()];
-  if (dati.uso === "copertina" && !tipo?.startsWith("image/")) throw new ErroreUtente(soloImmagini);
+  if (immagine && !tipo?.startsWith("image/")) throw new ErroreUtente(soloImmagini);
   if (!tipo) throw new ErroreUtente(`Tipo di file non ammesso. Puoi caricare: ${Object.keys(TIPI_FILE).join(", ")}.`);
   const { percorso, dimensione } = await scaricaCorpo(request, MASSIMI[dati.uso]);
-  if (dati.uso === "copertina") {
-    // La copertina è pubblica: conta cosa contiene il file, non come si chiama.
+  if (immagine) {
+    // La vedono altre persone: conta cosa contiene il file, non come si chiama.
     tipo = await leggiTipoImmagine(percorso);
     if (!tipo) {
       await rm(percorso, { force: true });

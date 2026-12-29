@@ -72,7 +72,9 @@ export async function togliIscrizione(_precedente: Esito, dati: FormData): Promi
 export async function emetti(_precedente: Esito, dati: FormData): Promise<Esito> {
   return tenta(async () => {
     const { sessione, edizione } = await richiediGestioneEdizione(campo(dati, "edizioneId", 60), "amministratore");
-    const id = await emettiAttestato(edizione.id, campo(dati, "allievoId", 20), sessione.id, await getDb());
+    // Campi personalizzati del layout: nel modulo si chiamano "campo-<chiave>".
+    const campi = Object.fromEntries([...dati.keys()].filter((n) => n.startsWith("campo-")).map((n) => [n.slice(6), campo(dati, n, 300)]));
+    const id = await emettiAttestato(edizione.id, campo(dati, "allievoId", 20), sessione.id, await getDb(), campi);
     return { ok: `Attestato ${id} emesso.` };
   });
 }

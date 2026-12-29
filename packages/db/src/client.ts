@@ -10,6 +10,7 @@
 // Convenzioni per le query: parametri sempre posizionali ($1, $2...), mai testo
 // concatenato; i valori jsonb si passano come stringa JSON con cast `$n::jsonb`;
 // i conteggi con `::int`; le date (tipo `date`) con `::text`.
+import { statSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import pg from "pg";
@@ -136,13 +137,14 @@ export async function creaDbDemo(opzioni: { datiDemo?: boolean } = {}): Promise<
 // --- Migrazioni e dati demo --------------------------------------------------------
 
 const cartellaDb = () => path.join(radiceProgetto(), "packages", "db");
+const cartellaMigrazioni = () => path.join(cartellaDb(), "migrations");
 
 /** Applica in ordine le migrazioni non ancora applicate. Restituisce i nomi applicati. */
 export async function applicaMigrazioni(db: Db): Promise<string[]> {
   await db.esegui(
     "CREATE TABLE IF NOT EXISTS schema_migrazioni (nome text PRIMARY KEY, applicata_il timestamptz NOT NULL DEFAULT now())",
   );
-  const cartella = path.join(cartellaDb(), "migrations");
+  const cartella = cartellaMigrazioni();
   const file = (await readdir(cartella)).filter((nome) => /^\d{4}_[a-z0-9_-]+\.sql$/.test(nome)).sort();
   const applicate = new Set(
     (await db.query<{ nome: string }>("SELECT nome FROM schema_migrazioni")).map((riga) => riga.nome),
@@ -178,13 +180,37 @@ export async function caricaDatiDemo(db: Db): Promise<boolean> {
 // Su globalThis: Next.js compila ogni route separatamente e senza questo
 // ogni route avrebbe il suo database demo.
 const CHIAVE = Symbol.for("aula.db");
-type ConDb = typeof globalThis & { [CHIAVE]?: Promise<Db> };
+const VERSIONE = Symbol.for("aula.db.migrazioni");
+type ConDb = typeof globalThis & { [CHIAVE]?: Promise<Db>; [VERSIONE]?: number };
+
+/**
+ * In sviluppo il database demo resta in memoria mentre il codice cambia: qui si
+ * applicano le migrazioni aggiunte dopo l'avvio, senza riavviare e senza perdere i
+ * dati. La data della cartella dice se è cambiato qualcosa; chi arriva intanto aspetta.
+ */
+function aggiornaDbDemo(globale: ConDb, attuale: Promise<Db>): Promise<Db> {
+  const versione = statSync(cartellaMigrazioni()).mtimeMs;
+  if (globale[VERSIONE] === versione) return attuale;
+  globale[VERSIONE] = versione;
+  return (globale[CHIAVE] = attuale.then(async (db) => {
+    try {
+      const nuove = await applicaMigrazioni(db);
+      if (nuove.length) console.warn(`[db] migrazioni applicate al database demo: ${nuove.join(", ")}`);
+    } catch (errore) {
+      delete globale[VERSIONE]; // si riprova alla prossima richiesta
+      console.error("[db] migrazione non applicata al database demo:", errore);
+    }
+    return db;
+  }));
+}
 
 /** Database del processo: PostgreSQL se c'è DATABASE_URL, altrimenti demo in memoria. */
 export function getDb(): Promise<Db> {
   const globale = globalThis as ConDb;
-  if (!globale[CHIAVE]) {
-    const url = process.env.DATABASE_URL;
+  const url = process.env.DATABASE_URL;
+  const attuale = globale[CHIAVE];
+  if (attuale && !url && process.env.NODE_ENV === "development") return aggiornaDbDemo(globale, attuale);
+  if (!attuale) {
     const creazione = url ? Promise.resolve().then(() => creaDbPostgres(url)) : creaDbDemo();
     globale[CHIAVE] = creazione.catch((errore: unknown) => {
       delete globale[CHIAVE];
@@ -192,5 +218,5 @@ export function getDb(): Promise<Db> {
     });
     if (!url) console.warn("[db] modalità demo: PostgreSQL in memoria (PGlite) con i dati demo");
   }
-  return globale[CHIAVE];
+  return globale[CHIAVE]!;
 }

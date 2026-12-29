@@ -57,6 +57,7 @@ const MENU: Record<Ruolo, Voce[]> = {
     { testo: "Assistenza", indirizzo: "/assistenza", icona: "messaggio" },
     { testo: "Report", indirizzo: "/report", icona: "grafico" },
     { testo: "Registro attività", indirizzo: "/attivita", icona: "elenco" },
+    { testo: "Layout attestati", indirizzo: "/amministrazione/layout-attestati", icona: "attestato" },
     { testo: "Impostazioni", indirizzo: "/amministrazione/impostazioni", icona: "ingranaggio" },
     NOTIFICHE,
   ],

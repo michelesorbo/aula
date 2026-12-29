@@ -5,7 +5,7 @@
 //   amministratore: tutto
 //   ispettore: tutto in sola lettura, nella regione assegnata (CAL-05, CAM-03)
 import { notFound } from "next/navigation";
-import { getDb, leggiCorso, registraAudit, type Corso, type Regione } from "@/lib/dominio";
+import { getDb, leggiCorso, leggiLayout, registraAudit, type Corso, type Layout, type Regione } from "@/lib/dominio";
 import { richiediRuolo, type Ruolo, type Sessione } from "@/lib/sessione";
 
 export type Edizione = {
@@ -90,6 +90,14 @@ export async function richiediCorsoModificabile(corsoId: string): Promise<{ sess
   return { sessione, corso };
 }
 
+/** Layout di attestato che l'utente può modificare: quelli della piattaforma solo l'amministratore, gli altri chi modifica il corso. */
+export async function richiediLayoutModificabile(layoutId: string): Promise<{ sessione: Sessione; layout: Layout }> {
+  const sessione = await richiediRuolo("docente", "amministratore");
+  const layout = FORMATO_UUID.test(layoutId) ? await leggiLayout(layoutId, await getDb()) : null;
+  if (!layout || !(layout.corso_id === null ? sessione.ruolo === "amministratore" : await puoModificareCorso(sessione, layout.corso_id))) notFound();
+  return { sessione, layout };
+}
+
 export type IscrizioneCorso = { edizione_id: string; corso_id: string; corso: string; tema: string; copertina_id: string | null; regione: Regione; stato: string; data_fine: string };
 
 /** Edizione in cui l'allievo segue il corso: quella attiva, altrimenti la più recente. */
@@ -105,9 +113,13 @@ export async function iscrizioneAlCorso(allievoId: string, corsoId: string): Pro
   return riga ?? null;
 }
 
-export type FileCaricato = { id: string; nome: string; tipo: string; dimensione: number; percorso: string; corso_id: string | null; caricato_da: string; uso: "materiale" | "consegna" | "copertina" };
+export type UsoFile = "materiale" | "consegna" | "copertina" | "logo";
+export type FileCaricato = { id: string; nome: string; tipo: string; dimensione: number; percorso: string; corso_id: string | null; caricato_da: string; uso: UsoFile };
 
-/** File che l'utente può scaricare, o null. I materiali si vedono se una lezione di un proprio corso li usa. */
+/**
+ * File che l'utente può scaricare, o null. I materiali si vedono se una lezione di un proprio
+ * corso li usa; i loghi se li usa un attestato visibile o, per i docenti, un layout che possono scegliere.
+ */
 export async function trovaFile(s: Sessione, fileId: string): Promise<FileCaricato | null> {
   if (!FORMATO_UUID.test(fileId)) return null;
   const db = await getDb();
@@ -123,8 +135,15 @@ export async function trovaFile(s: Sessione, fileId: string): Promise<FileCarica
                 SELECT 1 FROM edizioni e WHERE e.corso_id = c.id AND e.docente_id = $2))))
         OR (f.uso = 'materiale' AND EXISTS (
               SELECT 1 FROM lezioni l JOIN moduli m ON m.id = l.modulo_id JOIN corsi c ON c.id = m.corso_id JOIN edizioni e ON e.corso_id = c.id
-               WHERE (l.pubblicata OR $1 <> 'allievo') AND l.blocchi::text LIKE '%/file/' || f.id::text || '%' AND ${EDIZIONI_VISIBILI})))`,
-    [...parametriVisibilita(s), fileId],
+               WHERE (l.pubblicata OR $1 <> 'allievo') AND l.blocchi::text LIKE '%/file/' || f.id::text || '%' AND ${EDIZIONI_VISIBILI}))
+        OR (f.uso = 'logo' AND EXISTS (
+              SELECT 1 FROM attestati a JOIN edizioni e ON e.id = a.edizione_id JOIN corsi c ON c.id = e.corso_id
+               WHERE a.layout->'disegno' @> $5::jsonb AND ($1 <> 'allievo' OR a.allievo_id = $2) AND ${EDIZIONI_VISIBILI}))
+        OR (f.uso = 'logo' AND $1 = 'docente' AND EXISTS (
+              SELECT 1 FROM layout_attestati l LEFT JOIN corsi c ON c.id = l.corso_id OR c.layout_id = l.id
+               WHERE l.disegno @> $5::jsonb AND (l.predefinito OR c.creato_da = $2 OR EXISTS (
+                 SELECT 1 FROM edizioni e WHERE e.corso_id = c.id AND e.docente_id = $2)))))`,
+    [...parametriVisibilita(s), fileId, JSON.stringify({ elementi: [{ fileId: fileId.toLowerCase() }] })],
   );
   return file ?? null;
 }

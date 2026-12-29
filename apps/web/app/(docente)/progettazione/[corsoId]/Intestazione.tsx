@@ -23,6 +23,7 @@ export default function Intestazione({ corso, children }: { corso: Corso; childr
         voci={[
           ["Lezioni ed esercizi", base],
           ["Pacchetti SCORM", `${base}/scorm`],
+          ["Attestato", `${base}/attestato`],
           ["Impostazioni", `${base}/impostazioni`],
         ]}
       />

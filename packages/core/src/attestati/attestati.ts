@@ -7,6 +7,7 @@ import { percorsoAllievo } from "../didattica/progressi.ts";
 import { generaReportFrequenza, totaliReport } from "../frequenza/report.ts";
 import { ErroreUtente } from "../identita/utenti.ts";
 import { leggiImpostazioni, notifica, registraAudit, type Ente } from "../registro.ts";
+import { layoutDaEmettere, type LayoutEmesso } from "./gestione-layout.ts";
 
 export type Requisito = { nome: string; soddisfatto: boolean; dettaglio: string; bloccante: boolean };
 
@@ -79,6 +80,8 @@ export type DatiAttestato = {
 export type Attestato = {
   id: string; edizione_id: string; allievo_id: string; codice_verifica: string; dati: DatiAttestato;
   emesso_il: Date; emesso_da: string; revocato_il: Date | null; motivo_revoca: string | null;
+  /** Nullo: aspetto classico di Aula. */
+  layout: LayoutEmesso | null;
 };
 
 // Niente lettere o cifre che si confondono: il codice si può dettare al telefono.
@@ -88,7 +91,8 @@ const codiceVerifica = () => {
   return `${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8)}`;
 };
 
-export async function emettiAttestato(edizioneId: string, allievoId: string, attore: string, db: Db): Promise<string> {
+/** `campi`: valori dei campi personalizzati che il layout chiede all'emissione, per chiave. */
+export async function emettiAttestato(edizioneId: string, allievoId: string, attore: string, db: Db, campi: Readonly<Record<string, string>> = {}): Promise<string> {
   const mancanti = (await requisitiAttestato(edizioneId, allievoId, db)).filter((r) => r.bloccante && !r.soddisfatto);
   if (mancanti.length > 0) {
     throw new ErroreUtente(`Requisiti mancanti: ${mancanti.map((r) => `${r.nome.toLowerCase()} (${r.dettaglio})`).join("; ")}.`);
@@ -110,10 +114,11 @@ export async function emettiAttestato(edizioneId: string, allievoId: string, att
       },
       luogo: ente.sede,
     };
+    const layout = await layoutDaEmettere(dati!.corso_id, campi, tx);
     const [riga] = await tx.query<{ id: string }>(
-      `INSERT INTO attestati (id, edizione_id, allievo_id, codice_verifica, dati, emesso_da)
-       VALUES ('ATT-' || to_char(now(), 'YYYY') || '-' || lpad(nextval('attestati_numero')::text, 6, '0'), $1, $2, $3, $4::jsonb, $5) RETURNING id`,
-      [edizioneId, allievoId, codiceVerifica(), JSON.stringify(contenuto), attore],
+      `INSERT INTO attestati (id, edizione_id, allievo_id, codice_verifica, dati, emesso_da, layout)
+       VALUES ('ATT-' || to_char(now(), 'YYYY') || '-' || lpad(nextval('attestati_numero')::text, 6, '0'), $1, $2, $3, $4::jsonb, $5, $6::jsonb) RETURNING id`,
+      [edizioneId, allievoId, codiceVerifica(), JSON.stringify(contenuto), attore, layout && JSON.stringify(layout)],
     );
     await registraAudit(tx, attore, "emetti_attestato", { attestatoId: riga!.id, edizioneId, allievoId });
     await notifica(tx, [allievoId], { titolo: "Il tuo attestato è pronto", testo: dati!.corso, link: `/attestati/${riga!.id}` });
@@ -130,7 +135,7 @@ export async function revocaAttestato(id: string, motivo: string, attore: string
   await registraAudit(db, attore, "revoca_attestato", { attestatoId: id, edizioneId: righe[0]!.edizione_id, motivo: motivo.trim() });
 }
 
-const CAMPI = "id, edizione_id, allievo_id, codice_verifica, dati, emesso_il, emesso_da, revocato_il, motivo_revoca";
+const CAMPI = "id, edizione_id, allievo_id, codice_verifica, dati, emesso_il, emesso_da, revocato_il, motivo_revoca, layout";
 
 export async function leggiAttestato(id: string, db: Db): Promise<Attestato | null> {
   const [a] = await db.query<Attestato>(`SELECT ${CAMPI} FROM attestati WHERE id = $1`, [id]);

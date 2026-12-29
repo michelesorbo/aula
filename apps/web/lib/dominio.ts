@@ -3,6 +3,7 @@
 export { getDb, type Db } from "../../../packages/db/src/client.ts";
 export { radiceProgetto } from "../../../packages/db/src/percorsi.ts";
 export * from "../../../packages/core/src/attestati/attestati.ts";
+export * from "../../../packages/core/src/attestati/gestione-layout.ts";
 export { ingressoBbb } from "../../../packages/core/src/bbb/api.ts";
 export { verificaChecksumWebhook } from "../../../packages/core/src/bbb/checksum.ts";
 export { fineRiunioneBbb, leggiEventiWebhook, normalizzaEventoBbb } from "../../../packages/core/src/bbb/eventi.ts";

@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import FoglioAttestato from "@/components/FoglioAttestato";
 import { Titolo } from "@/components/Pagina";
 import PulsanteStampa from "@/components/PulsanteStampa";
+import { MODALITA_ATTESTATO, valoriAttestato } from "@/lib/attestati";
 import { getDb, leggiAttestato } from "@/lib/dominio";
 import { data } from "@/lib/formato";
 import { trovaEdizione } from "@/lib/permessi";
 import { richiediRuolo } from "@/lib/sessione";
 
 export const metadata: Metadata = { title: "Attestato" };
-
-const MODALITA: Record<string, string> = { presenza: "in presenza", videoconferenza: "in videoconferenza", "e-learning": "in e-learning", mista: "in modalità mista" };
 
 export default async function PaginaAttestato({ params }: { params: Promise<{ attestatoId: string }> }) {
   const sessione = await richiediRuolo("allievo", "docente", "amministratore", "ispettore");
@@ -20,7 +20,8 @@ export default async function PaginaAttestato({ params }: { params: Promise<{ at
   if (sessione.ruolo === "allievo" ? a.allievo_id !== sessione.id : !(await trovaEdizione(sessione, a.edizione_id))) notFound();
   const { ente, allievo, corso, luogo } = a.dati;
   const base = process.env.AULA_URL || `http://${(await headers()).get("host") ?? "localhost:3000"}`;
-  return (
+  const verifica = new URL("/verifica", base).toString();
+  const testata = (
     <>
       <Titolo
         titolo={`Attestato ${a.id}`}
@@ -33,6 +34,22 @@ export default async function PaginaAttestato({ params }: { params: Promise<{ at
           Revocato il {data(a.revocato_il)}: {a.motivo_revoca}
         </p>
       )}
+    </>
+  );
+  if (a.layout) {
+    const { disegno } = a.layout;
+    return (
+      <>
+        {/* In stampa resta solo il foglio, a tutta pagina e con l'orientamento del layout. */}
+        <style>{`@media print { @page { size: A4 ${disegno.orientamento === "verticale" ? "portrait" : "landscape"}; margin: 0 } }`}</style>
+        <div className="non-stampare">{testata}</div>
+        <FoglioAttestato disegno={disegno} valori={valoriAttestato(a, verifica)} revocato={a.revocato_il !== null} />
+      </>
+    );
+  }
+  return (
+    <>
+      {testata}
       <article className="attestato">
         {a.revocato_il && <div className="revocato">REVOCATO</div>}
         <p>
@@ -51,7 +68,7 @@ export default async function PaginaAttestato({ params }: { params: Promise<{ at
         <p>ha frequentato il corso e superato le verifiche previste</p>
         <h2 style={{ fontSize: "1.45rem", margin: "1rem 0 .4rem" }}>{corso.titolo}</h2>
         <p>
-          {corso.ore} ore, {MODALITA[corso.modalita]}, dal {data(corso.dal)} al {data(corso.al)}
+          {corso.ore} ore, {MODALITA_ATTESTATO[corso.modalita]}, dal {data(corso.dal)} al {data(corso.al)}
         </p>
         {corso.riferimentoNormativo && <p>{corso.riferimentoNormativo}</p>}
         <div className="firme">
@@ -63,7 +80,7 @@ export default async function PaginaAttestato({ params }: { params: Promise<{ at
               <br />
               Codice di verifica <strong>{a.codice_verifica}</strong>
               <br />
-              {new URL("/verifica", base).toString()}
+              {verifica}
             </span>
           </p>
           <p className="firma">

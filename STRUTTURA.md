@@ -321,3 +321,28 @@ quando nessun corso lo usa più.
 | `apps/web/app/(docente)/progettazione/[corsoId]/impostazioni/CaricaCopertina.tsx` | scelta dell'immagine, ridotta nel browser a 1600 pixel |
 | `apps/web/components/Copertina.tsx` | attributi dell'elemento di copertina, usati da tutte le pagine |
 | `apps/web/components/Navigazione.tsx` | menu dell'app: testata in alto, barra in basso e pannello "Menu" sui telefoni |
+
+## Aggiunte (29 dicembre 2026, da approvare)
+
+### Layout degli attestati (`0006_layout_attestati.sql`)
+
+La tabella `layout_attestati` contiene i layout della piattaforma (`corso_id` vuoto) e
+quelli di un corso. I primi li gestisce l'amministratore e sono in bozza, di default
+(`predefinito`, quanti se ne vuole) o `principale` (al massimo uno, usato dai corsi che
+non hanno scelto). `corsi.layout_id` è la scelta del corso. `attestati.layout` è la copia
+del layout, con i valori dei campi, fatta all'emissione: se è vuota si vede l'aspetto
+classico. I loghi sono in `file_caricati` con uso `logo` e si cancellano quando nessun
+layout e nessun attestato li usa più.
+
+| File | Cosa contiene |
+| --- | --- |
+| `packages/core/src/attestati/layout.ts` | `Disegno`, `CAMPI_ATTESTATO`, `MODELLI_LAYOUT`, `validaDisegno`, `contenutiMancanti`, `componiTesto` (anche nel browser) |
+| `packages/core/src/attestati/gestione-layout.ts` | `creaLayout`, `salvaLayout`, `eliminaLayout`, `dichiaraLayout`, `scegliLayoutCorso`, `copiaLayoutCorso`, `layoutDelCorso`, `layoutDaEmettere` |
+| `packages/core/test/layout-attestati.test.ts` | test |
+| `apps/web/app/attestati/azioni.ts` | azioni: `nuovoLayout`, `salvaDisegno`, `togliLayout`, `dichiara`, `usaLayout` |
+| `apps/web/app/(amministrazione)/amministrazione/layout-attestati/` | layout della piattaforma ed editor |
+| `apps/web/app/(docente)/progettazione/[corsoId]/attestato/` | scelta del layout e layout personalizzati del corso |
+| `apps/web/app/api/file/route.ts` | caricamento dei loghi con `?logo=<corsoId>` oppure `?logo=piattaforma` |
+| `apps/web/components/EditorLayout.tsx` | editor: trascinamento, frecce, loghi, campi personalizzati |
+| `apps/web/components/FoglioAttestato.tsx`, `SchedaLayout.tsx` | foglio, uguale in miniatura, a schermo e in stampa; scheda con i comandi |
+| `apps/web/lib/attestati.ts` | `valoriAttestato`: i dati dell'attestato da scrivere sul foglio |

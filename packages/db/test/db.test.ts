@@ -1,6 +1,6 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { applicaMigrazioni, caricaDatiDemo, creaDbDemo, verificaDestinazione, type Db } from "../src/client.ts";
+import { applicaMigrazioni, caricaDatiDemo, creaDbDemo, getDb, verificaDestinazione, type Db } from "../src/client.ts";
 
 let db: Db;
 before(async () => {
@@ -21,6 +21,40 @@ test("migrazioni e dati demo: codici di STRUTTURA.md", async () => {
 test("migrazioni e dati demo non si applicano due volte", async () => {
   assert.deepEqual(await applicaMigrazioni(db), []);
   assert.equal(await caricaDatiDemo(db), false);
+});
+
+test("in sviluppo il database demo già acceso riceve le migrazioni nuove e tiene i dati", async () => {
+  const { DATABASE_URL, NODE_ENV } = process.env;
+  const acceso = await creaDbDemo();
+  // Come se il server fosse partito prima dell'ultima migrazione.
+  const ultima = "0006_layout_attestati.sql";
+  await acceso.esegui(`
+    ALTER TABLE corsi DROP COLUMN layout_id;
+    ALTER TABLE attestati DROP COLUMN layout;
+    DROP TABLE layout_attestati;
+    DELETE FROM schema_migrazioni WHERE nome = '${ultima}';
+    INSERT INTO impostazioni (chiave, valore) VALUES ('prova', '"resta"');
+  `);
+  const globale = globalThis as { [chiave: symbol]: unknown };
+  globale[Symbol.for("aula.db")] = Promise.resolve(acceso);
+  delete process.env.DATABASE_URL;
+  Object.assign(process.env, { NODE_ENV: "development" });
+  try {
+    // Due richieste insieme: la migrazione si applica una volta sola.
+    const [uno, due] = await Promise.all([getDb(), getDb()]);
+    assert.equal(uno, acceso);
+    assert.equal(due, acceso);
+    assert.deepEqual(await acceso.query("SELECT count(*)::int AS n FROM layout_attestati"), [{ n: 0 }]);
+    assert.deepEqual(await acceso.query("SELECT valore FROM impostazioni WHERE chiave = 'prova'"), [{ valore: "resta" }]);
+  } finally {
+    for (const [nome, valore] of Object.entries({ DATABASE_URL, NODE_ENV })) {
+      if (valore === undefined) delete process.env[nome];
+      else process.env[nome] = valore;
+    }
+    delete globale[Symbol.for("aula.db")];
+    delete globale[Symbol.for("aula.db.migrazioni")];
+    await acceso.chiudi();
+  }
 });
 
 for (const tabella of ["presenze_live", "eventi_fruizione", "audit_log"]) {

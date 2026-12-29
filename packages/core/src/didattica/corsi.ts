@@ -2,6 +2,7 @@
 // Chi chiama ha già verificato che l'utente può modificare il corso.
 import { randomBytes } from "node:crypto";
 import type { Db } from "../../../db/src/client.ts";
+import { copiaLayoutCorso } from "../attestati/gestione-layout.ts";
 import { ErroreUtente } from "../identita/utenti.ts";
 import { registraAudit } from "../registro.ts";
 import type { Regione } from "../regioni/tipi.ts";
@@ -324,6 +325,7 @@ export async function duplicaCorso(corsoId: string, attore: string, db: Db): Pro
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
       [nuovoCorso, ...valoriCorso({ ...dati, titolo: `${dati.titolo} (copia)`, stato: "bozza" }), attore, copertina_id],
     );
+    await copiaLayoutCorso(corsoId, nuovoCorso, attore, tx);
     const pacchetti = new Map<string, string>();
     for (const [posizioneModulo, modulo] of moduli.entries()) {
       const [nuovoModulo] = await tx.query<{ id: string }>(
