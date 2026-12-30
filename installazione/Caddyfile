@@ -1,0 +1,21 @@
+# Ingresso di Aula: HTTPS con certificato automatico (Let's Encrypt) e rinnovo.
+# Il traffico su http:// viene rimandato da solo a https://.
+# Caddy riscrive X-Forwarded-For e ignora quello mandato da chi si collega: per
+# questo AULA_PROXY_FIDATI resta 1. Con una CDN davanti vanno cambiati entrambi.
+#
+# Il secondo nome, facoltativo, è quello dei contenuti SCORM. Porta alla stessa app:
+# è lei che, dall'intestazione Host, su quel nome serve solo i contenuti.
+{$AULA_DOMINIO} {$AULA_SCORM_DOMINIO} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	# Solo i caricamenti di file possono essere grandi: Aula ne accetta fino a 200 MB.
+	@caricamenti path /api/file /api/scorm/importa
+	request_body @caricamenti {
+		max_size 210MB
+	}
+	@altro not path /api/file /api/scorm/importa
+	request_body @altro {
+		max_size 5MB
+	}
+	reverse_proxy web:3000
+}

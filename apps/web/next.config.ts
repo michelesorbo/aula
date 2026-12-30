@@ -8,8 +8,9 @@ const radice = path.resolve(process.cwd(), "../..");
 const config: NextConfig = {
   turbopack: { root: radice },
   outputFileTracingRoot: radice,
-  // PGlite carica i suoi file WebAssembly dal pacchetto: non va impacchettato.
-  serverExternalPackages: ["@electric-sql/pglite"],
+  // PGlite carica i suoi file WebAssembly dal pacchetto, pdfkit le metriche dei
+  // font standard: non vanno impacchettati.
+  serverExternalPackages: ["@electric-sql/pglite", "pdfkit"],
   poweredByHeader: false,
   async headers() {
     return [
@@ -18,10 +19,14 @@ const config: NextConfig = {
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          // Il lettore SCORM carica il contenuto in un iframe della stessa origine.
-          { key: "X-Frame-Options", value: "SAMEORIGIN" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
         ],
+      },
+      {
+        // Tutto tranne i contenuti sull'origine separata: quelli stanno in una pagina
+        // di Aula e dicono da soli in quale (CSP frame-ancestors).
+        source: "/((?!scorm-esterno/).*)",
+        headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
       },
     ];
   },

@@ -52,7 +52,7 @@ test("salvare il corso non tocca la copertina; la copia la condivide senza perde
   const a = await carica(CORSO);
   await impostaCopertina(CORSO, a, ADMIN, db);
   const { id: _id, copertina_id: _c, ...dati } = (await leggiCorso(CORSO, db))!;
-  await aggiornaCorso(CORSO, { ...dati, titolo: "Titolo nuovo" }, ADMIN, db);
+  await aggiornaCorso(CORSO, { ...dati, titolo: "Titolo nuovo" }, ADMIN, db, { amministratore: true });
   assert.equal((await leggiCorso(CORSO, db))!.copertina_id, a);
 
   const copia = await duplicaCorso(CORSO, ADMIN, db);

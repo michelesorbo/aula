@@ -4,6 +4,7 @@
 // chi li passa a un modello li tratta come dati.
 import { getDb, type Db } from "../../../db/src/client.ts";
 import { generaReportFrequenza, totaliReport } from "../frequenza/report.ts";
+import type { AttivitaCalendarizzata } from "../regioni/index.ts";
 import type { Regione } from "../regioni/tipi.ts";
 
 /**
@@ -165,7 +166,7 @@ export async function allieviInattivi(
   const conn = db ?? (await getDb());
   const giorni = opzioni.giorni ?? 7;
   const righe = await conn.query<RigaIscrizione>(
-    `${SQL_ISCRIZIONI} WHERE e.stato = 'attiva' AND ($1::text IS NULL OR e.id = $1) ORDER BY a.id, e.id`,
+    `${SQL_ISCRIZIONI} WHERE e.stato = 'attiva' AND i.chiusa_il IS NULL AND ($1::text IS NULL OR e.id = $1) ORDER BY a.id, e.id`,
     [opzioni.edizioneId ?? null],
   );
 
@@ -189,4 +190,20 @@ export async function allieviInattivi(
     }
   }
   return risultato.slice(0, MAX_RISULTATI);
+}
+
+/**
+ * Attività online calendarizzate nell'edizione (CAM-06). Il titolo è quello che
+ * compare nel report di frequenza: per gli SCORM è il titolo del pacchetto.
+ */
+export async function calendarioAsincrono(edizioneId: string, db?: Db): Promise<Array<AttivitaCalendarizzata & { lezioneId: string }>> {
+  const conn = db ?? (await getDb());
+  const righe = await conn.query<{ lezione_id: string; titolo: string; calendarizzato_il: string }>(
+    `SELECT c.lezione_id, coalesce(p.titolo, l.titolo) AS titolo, c.calendarizzato_il::text
+       FROM calendario_asincrono c JOIN lezioni l ON l.id = c.lezione_id LEFT JOIN pacchetti_scorm p ON p.id = l.pacchetto_id
+      WHERE c.edizione_id = $1
+      ORDER BY c.calendarizzato_il, titolo`,
+    [edizioneId],
+  );
+  return righe.map((r) => ({ lezioneId: r.lezione_id, titolo: r.titolo, calendarizzatoIl: r.calendarizzato_il }));
 }

@@ -1,16 +1,16 @@
 "use server";
 
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { autentica, getDb, registraAudit, trovaUtente, utenteAttivo } from "@/lib/dominio";
 import { campo, tenta, type Esito } from "@/lib/modulo";
+import { indirizzoClient } from "@/lib/richiesta";
 import { accessoDemoAbilitato, impostaSessione, terminaSessione } from "@/lib/sessione";
 import { ritornoSicuro } from "@/lib/vendite";
 
 /** Accesso con email e password. */
 export async function accedi(_precedente: Esito, dati: FormData): Promise<Esito> {
   return tenta(async () => {
-    const indirizzo = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() || "locale";
+    const indirizzo = await indirizzoClient();
     const password = dati.get("password");
     const utente = await autentica(campo(dati, "email", 200), typeof password === "string" ? password : "", indirizzo, await getDb());
     await impostaSessione(utente);

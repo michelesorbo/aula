@@ -3,7 +3,8 @@
 import { useRef } from "react";
 import CaricaFile from "@/components/CaricaFile";
 import Icona, { type NomeIcona } from "@/components/Icona";
-import { nuovoId, urlAmmesso, type Blocco, type TipoBlocco } from "@/lib/didattica";
+import { useFuoco, useFuocoPerso } from "@/components/useFuoco";
+import { haAlternativa, nuovoId, sottotitoliInVtt, urlAmmesso, type Blocco, type TipoBlocco } from "@/lib/didattica";
 
 const BLOCCHI: Array<[TipoBlocco, string, NomeIcona]> = [
   ["testo", "Testo", "testo"],
@@ -42,34 +43,44 @@ function vuoto(tipo: TipoBlocco): Blocco {
 type Props = { corsoId: string; blocchi: Blocco[]; cambia: (blocchi: Blocco[]) => void };
 
 export default function EditorBlocchi({ corsoId, blocchi, cambia }: Props) {
+  const portaFuoco = useFuoco(blocchi);
   const aggiorna = (nuovo: Blocco) => cambia(blocchi.map((b) => (b.id === nuovo.id ? nuovo : b)));
   const sposta = (da: number, a: number) => {
+    if (!blocchi[a]) return;
     const copia = [...blocchi];
     [copia[da], copia[a]] = [copia[a]!, copia[da]!];
     cambia(copia);
   };
+  function aggiungi(nuovo: Blocco, posto = blocchi.length) {
+    portaFuoco(nuovo.id, true);
+    cambia(blocchi.toSpliced(posto, 0, nuovo));
+  }
+  function togli(i: number) {
+    portaFuoco((blocchi[i + 1] ?? blocchi[i - 1])?.id);
+    cambia(blocchi.toSpliced(i, 1));
+  }
   return (
     <>
       {blocchi.map((b, i) => {
         const { nome, icona } = NOMI[b.tipo];
         return (
-          <section key={b.id} className="blocco" aria-label={`Blocco ${i + 1}: ${nome}`}>
+          <section key={b.id} id={`blocco-${b.id}`} tabIndex={-1} className="blocco" aria-label={`Blocco ${i + 1}: ${nome}`}>
             <header>
               <Icona nome={icona} />
               <span>{nome}</span>
-              <button type="button" className="sottile solo-icona" disabled={i === 0} onClick={() => sposta(i, i - 1)}>
+              <button type="button" className="sottile solo-icona" aria-disabled={i === 0} onClick={() => sposta(i, i - 1)}>
                 <Icona nome="su" />
                 <span className="solo-lettori">Sposta su il blocco {i + 1}</span>
               </button>
-              <button type="button" className="sottile solo-icona" disabled={i === blocchi.length - 1} onClick={() => sposta(i, i + 1)}>
+              <button type="button" className="sottile solo-icona" aria-disabled={i === blocchi.length - 1} onClick={() => sposta(i, i + 1)}>
                 <Icona nome="giu" />
                 <span className="solo-lettori">Sposta giù il blocco {i + 1}</span>
               </button>
-              <button type="button" className="sottile solo-icona" onClick={() => cambia(blocchi.toSpliced(i + 1, 0, { ...structuredClone(b), id: nuovoId() }))}>
+              <button type="button" className="sottile solo-icona" onClick={() => aggiungi({ ...structuredClone(b), id: nuovoId() }, i + 1)}>
                 <Icona nome="copia" />
                 <span className="solo-lettori">Duplica il blocco {i + 1}</span>
               </button>
-              <button type="button" className="sottile solo-icona" onClick={() => cambia(blocchi.filter((x) => x.id !== b.id))}>
+              <button type="button" className="sottile solo-icona" onClick={() => togli(i)}>
                 <Icona nome="cestino" />
                 <span className="solo-lettori">Elimina il blocco {i + 1}</span>
               </button>
@@ -81,10 +92,12 @@ export default function EditorBlocchi({ corsoId, blocchi, cambia }: Props) {
         );
       })}
       <section className="scheda" style={{ marginTop: blocchi.length > 0 ? "1rem" : 0 }}>
-        <h2>{blocchi.length === 0 ? "Comincia con un blocco" : "Aggiungi un blocco"}</h2>
+        <h2 id="aggiungi-blocco" tabIndex={-1}>
+          {blocchi.length === 0 ? "Comincia con un blocco" : "Aggiungi un blocco"}
+        </h2>
         <div className="aggiungi">
           {BLOCCHI.map(([tipo, nome, icona]) => (
-            <button key={tipo} type="button" onClick={() => cambia([...blocchi, vuoto(tipo)])}>
+            <button key={tipo} type="button" onClick={() => aggiungi(vuoto(tipo))}>
               <Icona nome={icona} /> {nome}
             </button>
           ))}
@@ -111,7 +124,7 @@ function CampiBlocco({ blocco: b, cambia, corsoId }: { blocco: Blocco; cambia: (
           <label className="campo">
             <span>Descrizione per chi non vede l&apos;immagine</span>
             <input value={b.descrizione} maxLength={500} onChange={(e) => cambia({ ...b, descrizione: e.target.value })} />
-            <small>Lasciala vuota solo se l&apos;immagine è decorativa.</small>
+            <small>Di&apos; cosa si vede e perché serve alla lezione. Lasciala vuota solo se l&apos;immagine è decorativa.</small>
           </label>
           <label className="campo">
             <span>Didascalia</span>
@@ -135,6 +148,20 @@ function CampiBlocco({ blocco: b, cambia, corsoId }: { blocco: Blocco; cambia: (
             <span>{b.tipo === "file" ? "Nome mostrato" : "Titolo"}</span>
             <input value={b.titolo} maxLength={300} onChange={(e) => cambia({ ...b, titolo: e.target.value })} />
           </label>
+          {b.tipo === "video" && b.url.startsWith("/file/") && <Sottotitoli url={b.sottotitoli ?? ""} cambia={(sottotitoli) => cambia({ ...b, sottotitoli })} corsoId={corsoId} />}
+          {b.tipo !== "file" && b.url !== "" && (
+            <label className="campo">
+              <span>Trascrizione</span>
+              <textarea rows={3} style={{ minHeight: "4.5rem" }} value={b.trascrizione ?? ""} maxLength={20_000} onChange={(e) => cambia({ ...b, trascrizione: e.target.value })} />
+              <small>Quello che si dice{b.tipo === "video" && ", e ciò che si vede se conta"}. L&apos;allievo la apre sotto {b.tipo === "video" ? "il video" : "l'audio"}.</small>
+            </label>
+          )}
+          {!haAlternativa(b) && (
+            <p className="messaggio avviso">
+              Chi non sente non può seguire {b.tipo === "video" ? "questo video: aggiungi i sottotitoli o la trascrizione" : "questo audio: aggiungi la trascrizione"}.
+            </p>
+          )}
+          {b.tipo === "video" && b.url !== "" && !b.url.startsWith("/file/") && <p className="nota">Controlla che il video abbia i sottotitoli in italiano: si aggiungono sul sito dove è pubblicato.</p>}
         </>
       );
     case "riquadro":
@@ -206,11 +233,37 @@ function CampiBlocco({ blocco: b, cambia, corsoId }: { blocco: Blocco; cambia: (
   }
 }
 
+function Sottotitoli({ url, cambia, corsoId }: { url: string; cambia: (url: string) => void; corsoId: string }) {
+  const riquadro = useFuocoPerso<HTMLDivElement>(url !== "");
+  return (
+    <div ref={riquadro}>
+      {url ? (
+        <p style={{ margin: 0 }}>
+          Sottotitoli caricati.{" "}
+          <button type="button" className="secondario piccolo" onClick={() => cambia("")}>
+            Togli i sottotitoli
+          </button>
+        </p>
+      ) : (
+        <CaricaFile<{ url: string }>
+          indirizzo={`/api/file?corso=${encodeURIComponent(corsoId)}`}
+          nome="Sottotitoli"
+          accetta=".vtt,.srt"
+          aiuto="File .vtt o .srt: li creano i programmi di montaggio e YouTube Studio. Rileggi quelli automatici."
+          prepara={async (file) => new File([sottotitoliInVtt(await file.text())], file.name.replace(/\.\w+$/, "") + ".vtt")}
+          fatto={(dati) => cambia(dati.url)}
+        />
+      )}
+    </div>
+  );
+}
+
 /** File caricato oppure indirizzo https. */
 function Sorgente({ url, cambia, corsoId, accetta, aiuto }: { url: string; cambia: (url: string, nome?: string) => void; corsoId: string; accetta: string; aiuto?: string }) {
   const caricato = url.startsWith("/file/");
+  const riquadro = useFuocoPerso<HTMLDivElement>(caricato);
   return (
-    <div className="zona-file">
+    <div className="zona-file" ref={riquadro}>
       {caricato ? (
         <p style={{ margin: 0 }}>
           File caricato.{" "}

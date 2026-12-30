@@ -71,6 +71,8 @@ export const STATI_ORDINE: Record<string, string> = {
   annullato: "Annullato",
   rimborsato: "Rimborsato",
 };
+/** Lavori della segreteria sugli ordini: le chiavi sono quelle di DA_FARE_ORDINI. */
+export const DA_FARE_ORDINE: Record<string, string> = { recesso: "Recessi da rimborsare", fattura: "Fatture da registrare", nota_credito: "Note di credito da registrare" };
 export const METODI_PAGAMENTO: Record<string, string> = { bonifico: "Bonifico bancario", online: "Pagamento online" };
 export const MODALITA_CORSO: Record<string, string> = {
   presenza: "In aula",
@@ -80,3 +82,7 @@ export const MODALITA_CORSO: Record<string, string> = {
 };
 export const TIPI_LEZIONE: Record<string, string> = { contenuto: "Lezione", quiz: "Esercizio", scorm: "SCORM", compito: "Compito" };
 export const NOMI_RUOLO: Record<string, string> = { allievo: "Allievo", docente: "Docente", amministratore: "Amministratore", ispettore: "Ispettore" };
+
+/** Nota per le attività aperte insieme a un'altra: nei totali contano una volta sola. */
+export const giaContati = (riga: { minutiSovrapposti?: number }): string =>
+  riga.minutiSovrapposti ? ` (${riga.minutiSovrapposti} min insieme a un'altra attività, contati una volta)` : "";

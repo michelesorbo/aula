@@ -17,16 +17,17 @@ before(async () => {
 after(() => db.chiudi());
 
 const allievo = (n: string) => creaUtente("allievo", { nome: `Prova ${n}`, email: `prova.${n}@example.test` }, ADMIN, db);
+const SEDE = { indirizzo: "Via Inventata 1", cap: "00000", comune: "Città Inventata", provincia: "xx", recapito: "" };
 const richiesta = (extra: Partial<RichiestaOrdine> = {}): RichiestaOrdine => ({
   metodo: "bonifico", importoVisto: 10_000, condizioniViste: 1,
-  intestazione: { nome: "Prova Srl", codiceFiscale: "00000000000", indirizzo: "Via Inventata 1, Città Inventata", recapito: "" }, ...extra,
+  intestazione: { tipo: "azienda", nome: "Prova Srl", codiceFiscale: "", partitaIva: "00000000000", ...SEDE }, ...extra,
 });
 /** Edizione in corso e aperta alle iscrizioni autonome. */
 async function edizione(dati: Partial<{ prezzo: number; posti: number; dal: string; al: string; iscrizione: "autonoma" | "segreteria" }> = {}): Promise<string> {
   const id = await creaEdizione({ corsoId: "CRS-DEMO-002", docenteId: "DOC-0002", dataInizio: "2026-01-01", dataFine: "2099-12-31", stato: "attiva" }, ADMIN, db);
   await salvaIscrizioneOnline(
     id,
-    { iscrizione: dati.iscrizione ?? "autonoma", prezzo_centesimi: dati.prezzo ?? 10_000, iscrizioni_dal: dati.dal ?? null, iscrizioni_al: dati.al ?? null, posti_massimi: dati.posti ?? null },
+    { iscrizione: dati.iscrizione ?? "autonoma", prezzo_centesimi: dati.prezzo ?? 10_000, iva: "ordinaria", iscrizioni_dal: dati.dal ?? null, iscrizioni_al: dati.al ?? null, posti_massimi: dati.posti ?? null },
     ADMIN, db,
   );
   return id;
@@ -82,7 +83,7 @@ test("bonifico: il corso si apre solo con la conferma, che ripetuta non ha effet
   assert.deepEqual([ordine.stato, ordine.importo_centesimi, ordine.dati.condizioni.versione], ["in_attesa", 10_000, 1]);
 
   // Il prezzo cambiato dopo non tocca l'ordine già fatto.
-  await salvaIscrizioneOnline(e, { iscrizione: "autonoma", prezzo_centesimi: 20_000, iscrizioni_dal: null, iscrizioni_al: null, posti_massimi: null }, ADMIN, db);
+  await salvaIscrizioneOnline(e, { iscrizione: "autonoma", prezzo_centesimi: 20_000, iva: "ordinaria", iscrizioni_dal: null, iscrizioni_al: null, posti_massimi: null }, ADMIN, db);
   assert.equal(await confermaPagamento(id, { riferimento: "CRO 1", attore: ADMIN }, db), true);
   assert.equal(await confermaPagamento(id, { riferimento: "CRO 1", attore: ADMIN }, db), false);
   assert.equal(await iscritto(e, a), "pagamento");
@@ -97,7 +98,7 @@ test("ordine: prezzo e condizioni visti, importo pagato e intestazione controlla
   const a = await allievo("controlli");
   await assert.rejects(creaOrdine(e, a, richiesta({ importoVisto: 1 }), db), /prezzo è cambiato/);
   await assert.rejects(creaOrdine(e, a, richiesta({ condizioniViste: 99 }), db), /condizioni di vendita sono cambiate/);
-  await assert.rejects(creaOrdine(e, a, richiesta({ intestazione: { ...richiesta().intestazione, codiceFiscale: "123" } }), db), /partita IVA/);
+  await assert.rejects(creaOrdine(e, a, richiesta({ intestazione: { ...richiesta().intestazione, codiceFiscale: "123" } }), db), /16 caratteri/);
   const id = await creaOrdine(e, a, richiesta({ metodo: "online" }), db);
   await assert.rejects(confermaPagamento(id, { riferimento: "T1", attore: "online", importoCentesimi: 1 }, db), /non corrisponde/);
   assert.equal(await iscritto(e, a), null);
@@ -187,10 +188,10 @@ test("registrazione: crea solo account nuovi e poi si entra con la password", as
 });
 
 test("impostazioni di vendita: condizioni con versione, cambio di IBAN nel registro", async () => {
-  const { vendite, condizioniVendita } = await leggiImpostazioni(db);
-  await salvaVendite({ ...vendite, condizioniVendita: condizioniVendita.testo }, ADMIN, db);
+  const { vendite, condizioniVendita, recesso } = await leggiImpostazioni(db);
+  await salvaVendite({ ...vendite, condizioniVendita: condizioniVendita.testo, recesso: recesso.testo }, ADMIN, db);
   assert.equal((await leggiImpostazioni(db)).condizioniVendita.versione, 1);
-  await salvaVendite({ ...vendite, iban: "", condizioniVendita: "Nuove condizioni" }, ADMIN, db);
+  await salvaVendite({ ...vendite, iban: "", condizioniVendita: "Nuove condizioni", recesso: recesso.testo }, ADMIN, db);
   assert.equal((await leggiImpostazioni(db)).condizioniVendita.versione, 2);
   const [audit] = await db.query<{ dettagli: { ibanCambiato: boolean } }>("SELECT dettagli FROM audit_log WHERE azione = 'modifica_vendite' ORDER BY id DESC LIMIT 1");
   assert.equal(audit!.dettagli.ibanCambiato, true);

@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
+import AvvisoEmail from "@/components/AvvisoEmail";
 import Modulo from "@/components/Modulo";
-import { Campo, Titolo } from "@/components/Pagina";
-import { getDb } from "@/lib/dominio";
+import { Campo, Spunta, Titolo } from "@/components/Pagina";
+import { getDb, postaAttiva } from "@/lib/dominio";
 import { data, dataOra, NOMI_RUOLO } from "@/lib/formato";
 import { richiediRuolo } from "@/lib/sessione";
-import { nuovaPassword } from "./azioni";
+import { nuovaPassword, salvaNotificheEmail } from "./azioni";
 
 export const metadata: Metadata = { title: "Profilo" };
 
@@ -14,7 +15,7 @@ export default async function Profilo() {
   const sessione = await richiediRuolo("allievo", "docente", "amministratore", "ispettore");
   const db = await getDb();
   const [[utente], [anagrafica], consensi] = await Promise.all([
-    db.query<{ password: boolean; valido_fino: string | null }>("SELECT password_hash IS NOT NULL AS password, valido_fino::text FROM utenti WHERE id = $1", [sessione.id]),
+    db.query<{ password: boolean; valido_fino: string | null; email_notifiche: boolean }>("SELECT password_hash IS NOT NULL AS password, valido_fino::text, email_notifiche FROM utenti WHERE id = $1", [sessione.id]),
     db.query<{ codice_fiscale: string | null; data_nascita: string | null; luogo_nascita: string | null; telefono: string | null }>(
       "SELECT codice_fiscale, data_nascita::text, luogo_nascita, telefono FROM allievi WHERE id = $1",
       [sessione.id],
@@ -28,6 +29,7 @@ export default async function Profilo() {
   return (
     <>
       <Titolo titolo="Profilo" sotto="I tuoi dati e la tua password." />
+      <AvvisoEmail utenteId={sessione.id} />
       <div className="griglia">
         <section className="scheda">
           <h2>Dati personali</h2>
@@ -77,6 +79,14 @@ export default async function Profilo() {
             <p>Questo account non ha ancora una password: la segreteria può mandarti un link per sceglierla.</p>
           )}
         </section>
+        {postaAttiva() && (
+          <section className="scheda">
+            <h2>Email</h2>
+            <Modulo azione={salvaNotificheEmail} invio="Salva" stile="secondario">
+              <Spunta nome="notifiche" testo="Ricevi le notifiche anche per email" aiuto="I messaggi sull'accesso al tuo account arrivano comunque." attiva={utente?.email_notifiche ?? true} />
+            </Modulo>
+          </section>
+        )}
         {consensi.length > 0 && (
           <section className="scheda">
             <h2>Documenti accettati</h2>

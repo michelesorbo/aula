@@ -3,13 +3,17 @@ import Link from "next/link";
 import Icona, { ICONE_LEZIONE } from "@/components/Icona";
 import Modulo from "@/components/Modulo";
 import { Campo, Stato } from "@/components/Pagina";
-import { getDb, strutturaCorso } from "@/lib/dominio";
+import { haAlternativa, type Blocco } from "@/lib/didattica";
+import { getDb, mancanzeProgetto, strutturaCorso } from "@/lib/dominio";
 import { minuti, TIPI_LEZIONE } from "@/lib/formato";
 import { edizioniVisibili, richiediCorsoModificabile } from "@/lib/permessi";
 import { aggiungiLezione, aggiungiModulo, cambiaNomeModulo, cambiaStatoCorso, eliminaElemento, pubblicaLezione, spostaElemento } from "../azioni";
 import Intestazione from "./Intestazione";
 
-export const metadata: Metadata = { title: "Lezioni ed esercizi" };
+export async function generateMetadata({ params }: { params: Promise<{ corsoId: string }> }): Promise<Metadata> {
+  const { corso } = await richiediCorsoModificabile((await params).corsoId);
+  return { title: `Lezioni ed esercizi · ${corso.titolo}` };
+}
 
 const DA_AGGIUNGERE = [
   ["contenuto", "Lezione"],
@@ -46,23 +50,38 @@ function Sposta({ tabella, id, nome, su, giu }: { tabella: "moduli" | "lezioni";
 export default async function Progetto({ params }: { params: Promise<{ corsoId: string }> }) {
   const { corso, sessione } = await richiediCorsoModificabile((await params).corsoId);
   const db = await getDb();
-  const [moduli, quiz, edizioni] = await Promise.all([
+  const [moduli, quiz, multimediali, edizioni] = await Promise.all([
     strutturaCorso(corso.id, db),
     db.query<{ id: string; tipo: string; domande: number }>(
       "SELECT q.id, q.tipo, (SELECT count(*)::int FROM domande d WHERE d.quiz_id = q.id) AS domande FROM quiz q WHERE q.corso_id = $1",
       [corso.id],
     ),
+    db
+      .query<{ blocchi: Blocco[] }>(
+        `SELECT l.blocchi FROM lezioni l JOIN moduli m ON m.id = l.modulo_id
+          WHERE m.corso_id = $1 AND l.pubblicata AND (l.blocchi @> '[{"tipo": "video"}]' OR l.blocchi @> '[{"tipo": "audio"}]')`,
+        [corso.id],
+      )
+      .then((lezioni) => lezioni.flatMap((l) => l.blocchi).filter((b) => (b.tipo === "video" || b.tipo === "audio") && b.url !== "")),
     edizioniVisibili(sessione).then((tutte) => tutte.filter((e) => e.corso_id === corso.id)),
   ]);
   const lezioni = moduli.flatMap((m) => m.lezioni);
   const pubblicate = lezioni.filter((l) => l.pubblicata);
   const minutiPrevisti = pubblicate.reduce((s, l) => s + l.durata_minuti, 0);
+  const mancanze = mancanzeProgetto(corso);
   const controlli: Array<[boolean, string]> = [
     [corso.descrizione !== "", "Descrizione scritta"],
     [corso.obiettivi !== "", "Obiettivi scritti"],
     [pubblicate.length > 0, "Almeno una lezione visibile"],
     [quiz.some((q) => q.tipo === "verifica_finale" && pubblicate.some((l) => l.quiz_id === q.id)), "Verifica finale visibile"],
     [lezioni.length > 0 && pubblicate.length === lezioni.length, "Nessuna lezione rimasta in bozza"],
+    ...(corso.sicurezza_lavoro
+      ? ([
+          [mancanze.length === 0, mancanze.length === 0 ? "Scheda progettuale completa" : `Scheda progettuale da completare: ${mancanze.join(", ")}`],
+          [corso.riferimento_normativo !== "", "Riferimento normativo scritto"],
+        ] as Array<[boolean, string]>)
+      : []),
+    ...(multimediali.length > 0 ? [[multimediali.every(haAlternativa), "Video e audio con sottotitoli o trascrizione"] as [boolean, string]] : []),
   ];
 
   return (

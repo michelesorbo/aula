@@ -1,7 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { strToU8, zipSync } from "fflate";
@@ -11,6 +11,7 @@ import { radiceProgetto } from "../../../packages/db/src/percorsi.ts";
 import { chiudiSessioneLive } from "../src/jobs/chiudi-sessione-live.ts";
 import { generaReportFrequenzaJob } from "../src/jobs/genera-report-frequenza.ts";
 import { importaPacchettoScorm } from "../src/jobs/importa-pacchetto-scorm.ts";
+import { pulizia } from "../src/jobs/pulizia.ts";
 import { sollecitaInattivi } from "../src/jobs/sollecita-inattivi.ts";
 
 let db: Db;
@@ -72,6 +73,9 @@ test("importa-pacchetto-scorm: estrae, registra il pacchetto e l'audit", async (
   );
   assert.deepEqual(esito, { pacchettoId: "PKG-TEST-001", versione: "1.2", sco: 1, file: 2 });
   assert.ok(existsSync(path.join(destinazione, "PKG-TEST-001", "index.html")));
+  // Importarlo due volte con lo stesso codice si rifiuta, e i file del primo restano.
+  await assert.rejects(importaPacchettoScorm({ pacchettoId: "PKG-TEST-001", corsoId: "CRS-DEMO-001", percorsoZip: zip, cartellaDestinazione: destinazione }, db), /esiste già/);
+  assert.ok(existsSync(path.join(destinazione, "PKG-TEST-001", "index.html")));
   const [riga] = await db.query<{ titolo: string; cartella: string }>("SELECT titolo, cartella FROM pacchetti_scorm WHERE id = 'PKG-TEST-001'");
   assert.equal(riga!.titolo, "Password e autenticazione");
   assert.equal(riga!.cartella, path.join(destinazione, "PKG-TEST-001"));
@@ -92,4 +96,52 @@ test("importa-pacchetto-scorm: pacchetto con zip slip rifiutato e ripulito", asy
   );
   assert.equal(existsSync(path.join(destinazione, "PKG-TEST-002")), false);
   assert.equal((await db.query("SELECT 1 FROM pacchetti_scorm WHERE id = 'PKG-TEST-002'")).length, 0);
+});
+
+test("genera-report-frequenza: se si interrompe non lascia report a metà", async () => {
+  const conta = async () => (await db.query("SELECT 1 FROM report_frequenza")).length;
+  const prima = await conta();
+  // Il terzo inserimento fallisce.
+  await db.esegui(`CREATE FUNCTION guasto_di_prova() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN IF (SELECT count(*) FROM report_frequenza) >= ${prima + 2} THEN RAISE EXCEPTION 'guasto di prova'; END IF; RETURN NEW; END $$;
+    CREATE TRIGGER guasto_di_prova BEFORE INSERT ON report_frequenza FOR EACH ROW EXECUTE FUNCTION guasto_di_prova();`);
+  await assert.rejects(generaReportFrequenzaJob({}, db), /guasto di prova/);
+  assert.equal(await conta(), prima);
+  await db.esegui("DROP TRIGGER guasto_di_prova ON report_frequenza; DROP FUNCTION guasto_di_prova();");
+  const { report } = await generaReportFrequenzaJob({}, db);
+  assert.equal(await conta(), prima + report);
+});
+
+test("pulizia: via i file mai consegnati e i conteggi vecchi, il resto resta", async () => {
+  const file = path.join(cartella, "file");
+  await mkdir(path.join(file, "in-arrivo"), { recursive: true });
+  process.env.CARTELLA_FILE = file;
+  try {
+    const [compito] = await db.query<{ id: string }>("SELECT l.id FROM lezioni l JOIN moduli m ON m.id = l.modulo_id WHERE l.tipo = 'compito' AND m.corso_id = 'CRS-DEMO-001' LIMIT 1");
+    const carica = async (nome: string, uso: string, ore: number) => {
+      await writeFile(path.join(file, nome), "x");
+      const [riga] = await db.query<{ id: string }>(
+        `INSERT INTO file_caricati (nome, tipo, dimensione, percorso, corso_id, caricato_da, uso, creato_il)
+         VALUES ($1, 'application/pdf', 1, $1, NULL, 'ALL-0002', $2, now() - make_interval(hours => $3)) RETURNING id`,
+        [nome, uso, ore],
+      );
+      return riga!.id;
+    };
+    await carica("dimenticato", "consegna", 30);
+    await carica("recente", "consegna", 2);
+    await carica("materiale", "materiale", 30);
+    const consegnato = await carica("consegnato", "consegna", 30);
+    await db.query("INSERT INTO consegne (lezione_id, allievo_id, edizione_id, testo, file_id) VALUES ($1, 'ALL-0002', 'EDZ-DEMO-001-A', '', $2)", [compito!.id, consegnato]);
+    await writeFile(path.join(file, "in-arrivo", "interrotto"), "x");
+    await db.query("DELETE FROM tentativi_accesso");
+    await db.query("INSERT INTO tentativi_accesso (email, indirizzo, riuscito, avvenuto_il) SELECT e, 'x', false, now() - interval '30 hours' FROM unnest(ARRAY['(tutor in 60 minuti)', 'vera@example.test']) e");
+
+    assert.deepEqual(await pulizia({}, db), { fileMaiConsegnati: 1, caricamentiInterrotti: 0, conteggi: 1 });
+    assert.deepEqual((await readdir(file)).sort(), ["consegnato", "in-arrivo", "materiale", "recente"]);
+    assert.deepEqual(await db.query("SELECT email FROM tentativi_accesso"), [{ email: "vera@example.test" }]);
+    // Due giorni dopo anche il caricamento interrotto e il file recente sono da togliere.
+    assert.deepEqual(await pulizia({}, db, new Date(Date.now() + 48 * 3_600_000)), { fileMaiConsegnati: 1, caricamentiInterrotti: 1, conteggi: 0 });
+  } finally {
+    delete process.env.CARTELLA_FILE;
+  }
 });

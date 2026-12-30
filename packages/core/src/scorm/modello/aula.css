@@ -18,7 +18,9 @@ footer { position: fixed; inset: auto 0 0; display: flex; align-items: center; j
 button { font: inherit; font-weight: 600; min-height: 44px; padding: .4rem 1.1rem; border-radius: .6rem; border: 1px solid var(--blu); background: var(--blu); color: #fff; cursor: pointer; }
 button.secondario { background: #fff; color: var(--blu); }
 button:disabled { opacity: .45; cursor: default; }
-:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--blu); outline-offset: 2px; }
+/* L'elemento raggiunto con Tab non deve finire sotto le due barre fisse. */
+html { scroll-padding: 5rem 0 6rem; }
 main:focus-visible { outline: 0; }
 fieldset { border: 1px solid var(--bordo); border-radius: .8rem; margin: 1.25rem 0; padding: 1rem 1.1rem; min-width: 0; }
 legend { float: left; width: 100%; font-weight: 600; padding: 0; margin-bottom: .6rem; white-space: pre-line; }
@@ -40,5 +42,6 @@ input[type="text"], select { font: inherit; width: 100%; padding: .5rem .7rem; b
 .b-esempio { border-left-color: var(--ok); background: #f3fbf7; }
 .b-espandibile { border: 1px solid var(--bordo); border-radius: .6rem; padding: .7rem 1rem; margin: 1rem 0; }
 .b-espandibile summary { font-weight: 600; cursor: pointer; }
+a[target=_blank]::after { content: " ↗"; content: " ↗" / ", si apre in una nuova scheda"; }
 .b-file { display: inline-block; padding: .5rem .9rem; border: 1px solid var(--bordo); border-radius: .6rem; color: var(--blu); font-weight: 600; text-decoration: none; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

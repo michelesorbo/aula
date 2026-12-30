@@ -8,7 +8,12 @@ import { FORMATO_UUID, richiediCorsoModificabile } from "@/lib/permessi";
 import { eliminaElemento } from "../../../azioni";
 import Editor from "./Editor";
 
-export const metadata: Metadata = { title: "Modifica lezione" };
+export async function generateMetadata({ params }: { params: Promise<{ corsoId: string; lezioneId: string }> }): Promise<Metadata> {
+  const { corsoId, lezioneId } = await params;
+  const { corso } = await richiediCorsoModificabile(corsoId);
+  const lezione = FORMATO_UUID.test(lezioneId) ? await leggiLezione(lezioneId, await getDb()) : null;
+  return { title: lezione?.corso_id === corso.id ? `Modifica "${lezione.titolo}"` : "Modifica lezione" };
+}
 
 export default async function ModificaLezione({ params }: { params: Promise<{ corsoId: string; lezioneId: string }> }) {
   const { corsoId, lezioneId } = await params;

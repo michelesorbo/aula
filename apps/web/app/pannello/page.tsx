@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { mandaPromemoria } from "@/app/(docente)/edizioni/azioni";
+import AvvisoEmail from "@/components/AvvisoEmail";
 import Calendario from "@/components/Calendario";
 import Icona from "@/components/Icona";
+import Modulo from "@/components/Modulo";
 import { Segmenti, Vuoto } from "@/components/Pagina";
-import { allieviInattivi, getDb, percorsoAllievo } from "@/lib/dominio";
+import { allieviInattivi, DA_FARE_ORDINI, getDb, percorsoAllievo } from "@/lib/dominio";
 import { data, dataIso, dataOra, giornoBreve, giornoEsteso, minuti, ora, STATI_EDIZIONE, TIPI_LEZIONE } from "@/lib/formato";
 import { avvisiVisibili, ingressoAperto, sessioniInCalendario, type AvvisoPubblicato, type SessioneLive } from "@/lib/letture";
 import { EDIZIONI_VISIBILI, edizioniVisibili, parametriVisibilita, type Edizione } from "@/lib/permessi";
@@ -106,7 +109,8 @@ async function PannelloAllievo({ sessione }: { sessione: Sessione }) {
   // Prima il corso già cominciato e non finito.
   const ripresa = corsi.filter((c) => c.percorso.prossima).sort((a, b) => b.percorso.completate - a.percorso.completate)[0];
   const prossima = ripresa?.percorso.prossima;
-  const cose = (ripresa ? 1 : 0) + prossime.filter((s) => dataIso(s.inizio_previsto) === oggi).length;
+  const daConfermare = corsi.filter((c) => c.percorso.schedaDaConfermare);
+  const cose = daConfermare.length + (ripresa ? 1 : 0) + prossime.filter((s) => dataIso(s.inizio_previsto) === oggi).length;
   const nome = sessione.nome.split(" ")[0];
 
   return (
@@ -119,6 +123,7 @@ async function PannelloAllievo({ sessione }: { sessione: Sessione }) {
         </div>
         <Settimana oggi={oggi} sessioni={sessioni} />
       </header>
+      <AvvisoEmail utenteId={sessione.id} />
       <div className="colonne">
         <section>
           <h2 style={{ marginTop: 0 }}>La tua giornata</h2>
@@ -133,10 +138,24 @@ async function PannelloAllievo({ sessione }: { sessione: Sessione }) {
             >
               I corsi a cui ti iscrivi compaiono qui.
             </Vuoto>
-          ) : !ripresa && prossime.length === 0 ? (
+          ) : !ripresa && daConfermare.length === 0 && prossime.length === 0 ? (
             <Vuoto titolo="Sei in pari">Hai completato le attività disponibili e non ci sono lezioni in calendario.</Vuoto>
           ) : (
             <ol className="giornata">
+              {daConfermare.map((c) => (
+                <Momento key={c.id} quando="Prima" adesso={!ripresa}>
+                  <div className={`evento tema-${c.tema}`}>
+                    <div>
+                      <p className="sopra">Presa visione</p>
+                      <h3>Scheda del corso</h3>
+                      <p>{c.corso} · le lezioni si aprono dopo la conferma</p>
+                    </div>
+                    <Link className="pulsante" href={`/corsi/${c.corso_id}/scheda`}>
+                      Leggi e conferma <Icona nome="freccia" />
+                    </Link>
+                  </div>
+                </Momento>
+              ))}
               {ripresa && prossima && (
                 <Momento quando="Adesso" adesso>
                   <div className={`evento tema-${ripresa.tema}`}>
@@ -277,7 +296,7 @@ async function PannelloStaff({ sessione }: { sessione: Sessione }) {
     sessioniInCalendario(sessione, { soloProssime: true, limite: 4 }),
     avvisiVisibili(sessione, { limite: 3 }),
     allieviInattivi({ giorni: 7 }, db),
-    db.query<{ consegne: number; quiz: number; assistenza: number; attestati: number; allievi: number; bonifici: number }>(
+    db.query<{ consegne: number; quiz: number; assistenza: number; attestati: number; allievi: number; bonifici: number; recessi: number; fatture: number }>(
       `WITH v AS (SELECT e.id FROM edizioni e JOIN corsi c ON c.id = e.corso_id WHERE ${EDIZIONI_VISIBILI})
        SELECT (SELECT count(*)::int FROM consegne WHERE esito = 'da_valutare' AND edizione_id IN (SELECT id FROM v)) AS consegne,
               (SELECT count(*)::int FROM tentativi_quiz WHERE stato = 'da_correggere' AND edizione_id IN (SELECT id FROM v)) AS quiz,
@@ -285,7 +304,9 @@ async function PannelloStaff({ sessione }: { sessione: Sessione }) {
                   AND (SELECT m.autore_id ~ '^ALL' FROM messaggi m WHERE m.discussione_id = d.id ORDER BY m.id DESC LIMIT 1)) AS assistenza,
               (SELECT count(*)::int FROM attestati WHERE revocato_il IS NULL AND edizione_id IN (SELECT id FROM v)) AS attestati,
               (SELECT count(DISTINCT allievo_id)::int FROM iscrizioni WHERE edizione_id IN (SELECT id FROM v)) AS allievi,
-              (SELECT count(*)::int FROM ordini WHERE metodo = 'bonifico' AND stato = 'in_attesa' AND scade_il > now()) AS bonifici`,
+              (SELECT count(*)::int FROM ordini WHERE metodo = 'bonifico' AND stato = 'in_attesa' AND scade_il > now()) AS bonifici,
+              (SELECT count(*)::int FROM ordini o WHERE ${DA_FARE_ORDINI.recesso}) AS recessi,
+              (SELECT count(*)::int FROM ordini o WHERE ${DA_FARE_ORDINI.fattura} AND o.pagato_il < now() - interval '7 days') AS fatture`,
       parametriVisibilita(sessione),
     ),
     db.query<{ valido_fino: string | null }>("SELECT valido_fino::text FROM utenti WHERE id = $1", [sessione.id]),
@@ -303,6 +324,8 @@ async function PannelloStaff({ sessione }: { sessione: Sessione }) {
       indirizzo: "/valutazioni",
     },
     { quanti: conti!.assistenza, uno: "Richiesta senza risposta", molti: "Richieste senza risposta", indirizzo: "/assistenza" },
+    { quanti: admin ? conti!.recessi : 0, uno: "Recesso da rimborsare", molti: "Recessi da rimborsare", dettaglio: "entro 14 giorni", indirizzo: "/ordini?stato=recesso" },
+    { quanti: admin ? conti!.fatture : 0, uno: "Fattura in scadenza", molti: "Fatture in scadenza", dettaglio: "entro 12 giorni dal pagamento", indirizzo: "/ordini?stato=fattura" },
     { quanti: admin ? conti!.bonifici : 0, uno: "Bonifico da registrare", molti: "Bonifici da registrare", indirizzo: "/ordini?stato=in_attesa" },
     {
       quanti: inattivi.length,
@@ -358,6 +381,7 @@ async function PannelloStaff({ sessione }: { sessione: Sessione }) {
           </section>
         )}
       </header>
+      <AvvisoEmail utenteId={sessione.id} />
       <div className="numeri tre">
         <Numero valore={attive.length} testo="edizioni in corso" indirizzo="/edizioni" />
         <Numero valore={conti!.allievi} testo="allievi iscritti" indirizzo={admin ? "/amministrazione/utenti?ruolo=allievo" : "/edizioni"} />
@@ -395,6 +419,7 @@ async function PannelloStaff({ sessione }: { sessione: Sessione }) {
                       {i.corso}: {i.motivi.join(", ")}
                       {i.ultimoAccesso && ` (ultimo accesso ${dataOra(i.ultimoAccesso)})`}
                     </span>
+                    <Modulo azione={mandaPromemoria} compatto stile="secondario piccolo" valori={{ edizioneId: i.edizioneId, allievoId: i.allievoId }} invio="Manda un promemoria" />
                   </li>
                 ))}
               </ul>

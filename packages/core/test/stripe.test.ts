@@ -60,13 +60,13 @@ function stripeFinto() {
 
 async function edizione(posti: number | null = null): Promise<string> {
   const id = await creaEdizione({ corsoId: "CRS-DEMO-002", docenteId: "DOC-0002", dataInizio: "2026-01-01", dataFine: "2099-12-31", stato: "attiva" }, ADMIN, db);
-  await salvaIscrizioneOnline(id, { iscrizione: "autonoma", prezzo_centesimi: 10_000, iscrizioni_dal: null, iscrizioni_al: null, posti_massimi: posti }, ADMIN, db);
+  await salvaIscrizioneOnline(id, { iscrizione: "autonoma", prezzo_centesimi: 10_000, iva: "ordinaria", iscrizioni_dal: null, iscrizioni_al: null, posti_massimi: posti }, ADMIN, db);
   return id;
 }
 const ordina = async (nome: string, e?: string) => {
   const edizioneId = e ?? (await edizione());
   const allievoId = await creaUtente("allievo", { nome: `Stripe ${nome}`, email: `stripe.${nome}@example.test` }, ADMIN, db);
-  const intestazione = { nome: "Prova Srl", codiceFiscale: "00000000000", indirizzo: "Via Inventata 1, Città Inventata", recapito: "" };
+  const intestazione = { tipo: "azienda" as const, nome: "Prova Srl", codiceFiscale: "00000000000", indirizzo: "Via Inventata 1", cap: "00000", comune: "Città Inventata", provincia: "XX", recapito: "" };
   return { edizioneId, allievoId, id: await creaOrdine(edizioneId, allievoId, { metodo: "online", importoVisto: 10_000, condizioniViste: 1, intestazione }, db) };
 };
 const iscritto = async (o: { edizioneId: string; allievoId: string }) =>

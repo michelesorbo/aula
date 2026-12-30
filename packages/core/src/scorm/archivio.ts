@@ -80,9 +80,11 @@ export async function estraiZip(
   const zip = await apri(percorsoZip, limiti);
   const scritti: string[] = [];
   const totale = { letti: 0, massimo: limiti.dimensioneTotale };
+  // Contano anche le cartelle: un archivio può averne milioni senza un solo file.
+  let voci = 0;
   try {
     for await (const voce of zip.eachEntry()) {
-      if (scritti.length >= limiti.numeroFile) throw new Error("Troppi file nell'archivio");
+      if (++voci > limiti.numeroFile) throw new Error("Troppi file nell'archivio");
       const destinazione = percorsoSicuro(cartellaDestinazione, voce.fileName);
       if (voce.fileName.endsWith("/")) {
         await mkdir(destinazione, { recursive: true });

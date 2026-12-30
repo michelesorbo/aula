@@ -1,11 +1,17 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { ErroreUtente, getDb, iscrittiEdizione, notifica } from "@/lib/dominio";
+import { entroIlLimite, ErroreUtente, getDb, iscrittiEdizione, notifica, type Db } from "@/lib/dominio";
 import { richiediDiscussione } from "@/lib/letture";
 import { campo, obbligatorio, scelta, tenta, type Esito } from "@/lib/modulo";
 import { trovaEdizione } from "@/lib/permessi";
-import { richiediRuolo } from "@/lib/sessione";
+import { richiediRuolo, type Sessione } from "@/lib/sessione";
+
+/** Ogni messaggio avvisa altre persone: un allievo non deve poter sommergere la classe. */
+async function limita(s: Sessione, azione: "(discussione)" | "(messaggio)", massimo: number, db: Db): Promise<void> {
+  if (s.ruolo !== "allievo") return;
+  if (!(await entroIlLimite(azione, s.id, { massimo, minuti: 60 }, db))) throw new ErroreUtente("Hai scritto molte volte in poco tempo: riprova tra un'ora.");
+}
 
 export async function apriDiscussione(_precedente: Esito, dati: FormData): Promise<Esito> {
   return tenta(async () => {
@@ -16,6 +22,7 @@ export async function apriDiscussione(_precedente: Esito, dati: FormData): Promi
     const titolo = obbligatorio(dati, "titolo", "Argomento", 200);
     const testo = obbligatorio(dati, "testo", "Messaggio");
     const db = await getDb();
+    await limita(sessione, "(discussione)", 10, db);
     const id = await db.transazione(async (tx) => {
       const [d] = await tx.query<{ id: string }>(
         "INSERT INTO discussioni (edizione_id, tipo, titolo, autore_id) VALUES ($1, $2, $3, $4) RETURNING id",
@@ -41,6 +48,7 @@ export async function rispondi(_precedente: Esito, dati: FormData): Promise<Esit
     if (d.chiusa) throw new ErroreUtente("La discussione è chiusa.");
     const testo = obbligatorio(dati, "testo", "Messaggio");
     const db = await getDb();
+    await limita(sessione, "(messaggio)", 40, db);
     await db.transazione(async (tx) => {
       await tx.query("INSERT INTO messaggi (discussione_id, autore_id, testo) VALUES ($1, $2, $3)", [d.id, sessione.id, testo]);
       await tx.query("UPDATE discussioni SET aggiornata_il = now() WHERE id = $1", [d.id]);

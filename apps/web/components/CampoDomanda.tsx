@@ -1,7 +1,7 @@
 "use client";
 
 // Una domanda da compilare. La usano lo svolgimento dell'allievo e l'anteprima del docente.
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Icona from "@/components/Icona";
 import type { DomandaPubblica, Risposta } from "@/lib/didattica";
 
@@ -93,34 +93,8 @@ function Controllo({ domanda, risposta, cambia }: Pick<Props, "domanda" | "rispo
         </div>
       );
     }
-    case "ordinamento": {
-      const ordine = Array.isArray(risposta) && risposta.length === opzioni.length ? risposta : opzioni.map((o) => o.id);
-      const sposta = (da: number, a: number) => {
-        const nuovo = [...ordine];
-        [nuovo[da], nuovo[a]] = [nuovo[a]!, nuovo[da]!];
-        cambia(nuovo);
-      };
-      return (
-        <ol className="ordinamento">
-          {ordine.map((id, i) => {
-            const testo = opzioni.find((o) => o.id === id)?.testo ?? "";
-            return (
-              <li key={id}>
-                <span>{testo}</span>
-                <button type="button" className="secondario solo-icona" disabled={i === 0} onClick={() => sposta(i, i - 1)}>
-                  <Icona nome="su" />
-                  <span className="solo-lettori">Sposta su: {testo}</span>
-                </button>
-                <button type="button" className="secondario solo-icona" disabled={i === ordine.length - 1} onClick={() => sposta(i, i + 1)}>
-                  <Icona nome="giu" />
-                  <span className="solo-lettori">Sposta giù: {testo}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      );
-    }
+    case "ordinamento":
+      return <Ordinamento opzioni={opzioni} risposta={risposta} cambia={cambia} />;
     case "aperta":
       return <textarea rows={6} maxLength={10_000} aria-label="La tua risposta" value={typeof risposta === "string" ? risposta : ""} onChange={(e) => cambia(e.target.value)} />;
     case "numerica":
@@ -136,4 +110,39 @@ function Controllo({ domanda, risposta, cambia }: Pick<Props, "domanda" | "rispo
         />
       );
   }
+}
+
+function Ordinamento({ opzioni, risposta, cambia }: { opzioni: Array<{ id: string; testo: string }>; risposta: Risposta; cambia: Props["cambia"] }) {
+  const [annuncio, setAnnuncio] = useState("");
+  const ordine = Array.isArray(risposta) && risposta.length === opzioni.length ? risposta : opzioni.map((o) => o.id);
+  const testoDi = (id: string) => opzioni.find((o) => o.id === id)?.testo ?? "";
+  function sposta(da: number, a: number) {
+    if (a < 0 || a >= ordine.length) return;
+    const nuovo = [...ordine];
+    [nuovo[da], nuovo[a]] = [nuovo[a]!, nuovo[da]!];
+    cambia(nuovo);
+    setAnnuncio(`${testoDi(ordine[da]!)}: ora è al posto ${a + 1} di ${ordine.length}`);
+  }
+  return (
+    <>
+      <ol className="ordinamento">
+        {ordine.map((id, i) => (
+          <li key={id}>
+            <span>{testoDi(id)}</span>
+            <button type="button" className="secondario solo-icona" aria-disabled={i === 0} onClick={() => sposta(i, i - 1)}>
+              <Icona nome="su" />
+              <span className="solo-lettori">Sposta su: {testoDi(id)}</span>
+            </button>
+            <button type="button" className="secondario solo-icona" aria-disabled={i === ordine.length - 1} onClick={() => sposta(i, i + 1)}>
+              <Icona nome="giu" />
+              <span className="solo-lettori">Sposta giù: {testoDi(id)}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+      <span className="solo-lettori" aria-live="polite">
+        {annuncio}
+      </span>
+    </>
+  );
 }

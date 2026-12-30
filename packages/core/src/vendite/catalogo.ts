@@ -1,13 +1,17 @@
 // Catalogo pubblico e iscrizione autonoma. Prezzo, posti e periodo stanno
 // sull'edizione; per quelle a pagamento vedi ordini.ts.
 import type { Db } from "../../../db/src/client.ts";
-import { ErroreUtente } from "../identita/utenti.ts";
+import { DA_CONFERMARE, ErroreUtente } from "../identita/utenti.ts";
+import { postaAttiva } from "../posta/coda.ts";
 import { notifica, registraAudit } from "../registro.ts";
 import type { Regione } from "../regioni/tipi.ts";
+import type { RegimeIva } from "./fattura.ts";
 
 export type IscrizioneOnline = {
   iscrizione: "segreteria" | "autonoma";
+  /** Prezzo finale, IVA compresa. */
   prezzo_centesimi: number;
+  iva: RegimeIva;
   iscrizioni_dal: string | null;
   iscrizioni_al: string | null;
   posti_massimi: number | null;
@@ -29,7 +33,7 @@ export function leggiImporto(testo: string): number {
 
 export async function leggiIscrizioneOnline(edizioneId: string, db: Db): Promise<IscrizioneOnline | null> {
   const [riga] = await db.query<IscrizioneOnline>(
-    "SELECT iscrizione, prezzo_centesimi, iscrizioni_dal::text, iscrizioni_al::text, posti_massimi FROM edizioni WHERE id = $1",
+    "SELECT iscrizione, prezzo_centesimi, iva, iscrizioni_dal::text, iscrizioni_al::text, posti_massimi FROM edizioni WHERE id = $1",
     [edizioneId],
   );
   return riga ?? null;
@@ -38,14 +42,17 @@ export async function leggiIscrizioneOnline(edizioneId: string, db: Db): Promise
 /** Il prezzo nuovo vale per i prossimi ordini: quelli già fatti conservano il loro. */
 export async function salvaIscrizioneOnline(edizioneId: string, d: IscrizioneOnline, attore: string, db: Db): Promise<void> {
   if (!Number.isInteger(d.prezzo_centesimi) || d.prezzo_centesimi < 0 || d.prezzo_centesimi > PREZZO_MASSIMO) throw new ErroreUtente("Prezzo non valido.");
+  if (d.iscrizione === "autonoma" && d.prezzo_centesimi > 0 && d.iva === "da_decidere") {
+    throw new ErroreUtente("Scegli il trattamento IVA prima di vendere questa edizione: se hai dubbi chiedi al commercialista.");
+  }
   if (d.iscrizioni_dal && d.iscrizioni_al && d.iscrizioni_al < d.iscrizioni_dal) throw new ErroreUtente("La chiusura delle iscrizioni viene prima dell'apertura.");
   await db.transazione(async (tx) => {
     await tx.query(
-      "UPDATE edizioni SET iscrizione = $2, prezzo_centesimi = $3, iscrizioni_dal = $4, iscrizioni_al = $5, posti_massimi = $6 WHERE id = $1",
-      [edizioneId, d.iscrizione, d.prezzo_centesimi, d.iscrizioni_dal, d.iscrizioni_al, d.posti_massimi],
+      "UPDATE edizioni SET iscrizione = $2, prezzo_centesimi = $3, iscrizioni_dal = $4, iscrizioni_al = $5, posti_massimi = $6, iva = $7 WHERE id = $1",
+      [edizioneId, d.iscrizione, d.prezzo_centesimi, d.iscrizioni_dal, d.iscrizioni_al, d.posti_massimi, d.iva],
     );
     await registraAudit(tx, attore, "modifica_iscrizioni_online", {
-      edizioneId, iscrizione: d.iscrizione, prezzoCentesimi: d.prezzo_centesimi, dal: d.iscrizioni_dal, al: d.iscrizioni_al, posti: d.posti_massimi,
+      edizioneId, iscrizione: d.iscrizione, prezzoCentesimi: d.prezzo_centesimi, iva: d.iva, dal: d.iscrizioni_dal, al: d.iscrizioni_al, posti: d.posti_massimi,
     });
   });
 }
@@ -60,6 +67,7 @@ export type Offerta = {
   data_fine: string;
   stato: "pianificata" | "attiva";
   prezzo_centesimi: number;
+  iva: RegimeIva;
   iscrizioni_dal: string | null;
   iscrizioni_al: string | null;
   /** `null`: nessun limite. Gli ordini in attesa occupano un posto finché non scadono. */
@@ -74,12 +82,12 @@ export type CorsoInCatalogo = {
 
 /** Posti ancora liberi nell'edizione con alias `e`, o NULL senza limite. */
 export const POSTI_LIBERI = `CASE WHEN e.posti_massimi IS NOT NULL THEN GREATEST(0, e.posti_massimi
-           - (SELECT count(*) FROM iscrizioni i WHERE i.edizione_id = e.id)
+           - (SELECT count(*) FROM iscrizioni i WHERE i.edizione_id = e.id AND i.chiusa_il IS NULL)
            - (SELECT count(*) FROM ordini o WHERE o.edizione_id = e.id AND o.stato = 'in_attesa' AND o.scade_il > now()
-                AND NOT EXISTS (SELECT 1 FROM iscrizioni i WHERE i.edizione_id = o.edizione_id AND i.allievo_id = o.allievo_id)))::int END`;
+                AND NOT EXISTS (SELECT 1 FROM iscrizioni i WHERE i.edizione_id = o.edizione_id AND i.allievo_id = o.allievo_id AND i.chiusa_il IS NULL)))::int END`;
 const OGGI = "(now() AT TIME ZONE 'Europe/Rome')::date";
 const SQL_OFFERTE = `
-  SELECT e.id, e.corso_id, c.titolo AS corso, e.data_inizio::text, e.data_fine::text, e.stato, e.prezzo_centesimi,
+  SELECT e.id, e.corso_id, c.titolo AS corso, e.data_inizio::text, e.data_fine::text, e.stato, e.prezzo_centesimi, e.iva,
          e.iscrizioni_dal::text, e.iscrizioni_al::text, (e.iscrizioni_dal IS NULL OR e.iscrizioni_dal <= ${OGGI}) AS aperta,
          ${POSTI_LIBERI} AS posti_liberi
     FROM edizioni e JOIN corsi c ON c.id = e.corso_id
@@ -114,13 +122,25 @@ export async function bloccaEdizione(tx: Db, edizioneId: string): Promise<void> 
   await tx.query("SELECT 1 FROM edizioni WHERE id = $1 FOR UPDATE", [edizioneId]);
 }
 
+/**
+ * Un'iscrizione alla volta per allievo: due richieste insieme su due edizioni dello
+ * stesso corso non diventano due iscrizioni. Va chiamata prima di `bloccaEdizione`.
+ */
+export async function bloccaAllievo(tx: Db, allievoId: string): Promise<void> {
+  await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`aula.iscrizione.${allievoId}`]);
+}
+
 /** Offerta a cui l'allievo si può iscrivere adesso. Va chiamata dopo `bloccaEdizione`. */
 export async function offertaDisponibile(tx: Db, edizioneId: string, allievoId: string): Promise<Offerta> {
+  // Senza questo controllo bastano account con email inventate per riservare tutti i posti.
+  if (postaAttiva() && (await tx.query(`SELECT 1 FROM utenti WHERE id = $1 AND ${DA_CONFERMARE}`, [allievoId])).length > 0) {
+    throw new ErroreUtente("Prima conferma il tuo indirizzo email: apri il link nel messaggio che ti abbiamo mandato, o chiedine uno nuovo dal tuo profilo.");
+  }
   const offerta = await leggiOfferta(edizioneId, tx);
   if (!offerta?.aperta) throw new ErroreUtente("Le iscrizioni a questa edizione non sono aperte.");
   const gia = await tx.query(
     `SELECT 1 FROM iscrizioni i JOIN edizioni e ON e.id = i.edizione_id
-      WHERE i.allievo_id = $1 AND e.corso_id = $2 AND (e.id = $3 OR e.stato <> 'conclusa')`,
+      WHERE i.allievo_id = $1 AND i.chiusa_il IS NULL AND e.corso_id = $2 AND (e.id = $3 OR e.stato <> 'conclusa')`,
     [allievoId, offerta.corso_id, edizioneId],
   );
   if (gia.length > 0) throw new ErroreUtente("Sei già iscritto a questo corso.");
@@ -131,10 +151,16 @@ export async function offertaDisponibile(tx: Db, edizioneId: string, allievoId: 
 /** Iscrizione immediata a un'edizione gratuita. */
 export async function iscrivitiDaSolo(edizioneId: string, allievoId: string, db: Db): Promise<Offerta> {
   return db.transazione(async (tx) => {
+    await bloccaAllievo(tx, allievoId);
     await bloccaEdizione(tx, edizioneId);
     const offerta = await offertaDisponibile(tx, edizioneId, allievoId);
     if (offerta.prezzo_centesimi > 0) throw new ErroreUtente("Questa edizione è a pagamento.");
-    await tx.query("INSERT INTO iscrizioni (edizione_id, allievo_id, origine) VALUES ($1, $2, 'autonoma')", [edizioneId, allievoId]);
+    // Chi aveva un'iscrizione chiusa da un recesso riprende quella.
+    await tx.query(
+      `INSERT INTO iscrizioni (edizione_id, allievo_id, origine) VALUES ($1, $2, 'autonoma')
+       ON CONFLICT (edizione_id, allievo_id) DO UPDATE SET chiusa_il = NULL, origine = 'autonoma'`,
+      [edizioneId, allievoId],
+    );
     await notifica(tx, [allievoId], { titolo: "Iscrizione confermata", testo: offerta.corso, link: `/corsi/${offerta.corso_id}` });
     await registraAudit(tx, allievoId, "iscrizione_autonoma", { edizioneId, allievoId });
     return offerta;

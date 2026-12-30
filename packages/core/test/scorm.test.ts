@@ -113,6 +113,7 @@ test("salvaCommitScorm: aggiorna il tentativo, registra fruizione e un solo test
       stato: "superato",
       punteggio: 75,
     });
+    // Subito dopo: si salva, ma non è un'altra prova di fruizione.
     await salvaCommitScorm(id, { core: { lesson_status: "passed", score: { raw: "75" } } }, db);
 
     const [tentativo] = await db.query<{ stato: string; cmi: { suspend_data?: string; core: { lesson_status: string } } }>(
@@ -122,8 +123,22 @@ test("salvaCommitScorm: aggiorna il tentativo, registra fruizione e un solo test
     assert.equal(tentativo!.stato, "superato");
     assert.equal(tentativo!.cmi.core.lesson_status, "passed");
     assert.equal(tentativo!.cmi.suspend_data, "pagina=2", "i campi non inviati restano");
-    assert.equal(await contaEventi("commit_scorm"), commitPrima + 2);
+    assert.equal(await contaEventi("commit_scorm"), commitPrima + 1);
     assert.equal(await contaEventi("test_svolto"), 1);
+    // Riaprire il pacchetto non cancella un test superato, e un punteggio impossibile non passa.
+    assert.deepEqual(await salvaCommitScorm(id, { core: { lesson_status: "incomplete" } }, db), { stato: "superato", punteggio: 75 });
+    assert.equal((await salvaCommitScorm(id, { core: { lesson_status: "passed", score: { raw: "99999" } } }, db)).punteggio, 75);
+    // Di un test superato resta il voto migliore.
+    assert.equal((await salvaCommitScorm(id, { core: { lesson_status: "passed", score: { raw: "10" } } }, db)).punteggio, 75);
+    // Chi non lo supera può riprovare e completarlo.
+    await db.query("UPDATE tentativi_scorm SET stato = 'non_superato', punteggio = 40 WHERE id = $1", [id]);
+    assert.equal((await salvaCommitScorm(id, { core: { lesson_status: "incomplete" } }, db)).stato, "non_superato");
+    assert.deepEqual(await salvaCommitScorm(id, { core: { lesson_status: "completed", score: { raw: "90" } } }, db), { stato: "completato", punteggio: 90 });
+    assert.equal(await contaEventi("test_svolto"), 1);
+    // Chiavi sempre nuove: ogni commit è piccolo, il totale no.
+    await assert.rejects(async () => {
+      for (let n = 0; n < 5; n++) await salvaCommitScorm(id, { [`x${n}`]: "a".repeat(90_000) }, db);
+    }, /troppo grandi/);
     await assert.rejects(salvaCommitScorm("7a1c0000-0000-4000-8000-0000000000ff", {}, db), TentativoNonTrovatoError);
   } finally {
     await db.chiudi();

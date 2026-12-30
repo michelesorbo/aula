@@ -68,7 +68,11 @@ export default function Svolgimento({ tentativoId, domande, iniziali, secondiRim
         const esito = await consegnaEsercizio(tentativoId, correnti.current);
         modificate.current = false;
         if (esito?.errore) setErrore(esito.errore);
-        else window.scrollTo(0, 0); // Il voto è in cima alla pagina.
+        else {
+          // Il voto è in cima alla pagina: ci va anche il fuoco, perché il pulsante sparisce.
+          window.scrollTo(0, 0);
+          document.getElementById("contenuto")?.focus({ preventScroll: true });
+        }
       } catch {
         setErrore("Consegna non riuscita: controlla la connessione e riprova. Le risposte restano qui.");
       }
@@ -95,6 +99,7 @@ export default function Svolgimento({ tentativoId, domande, iniziali, secondiRim
 
   const svolte = domande.filter((d) => data(risposte[d.id])).length;
   function chiediConsegna() {
+    if (inCorso) return;
     const mancano = domande.length - svolte;
     const avviso = mancano > 0 ? `Non hai risposto a ${mancano} ${mancano === 1 ? "domanda" : "domande"}. ` : "";
     if (window.confirm(`${avviso}Consegnare? Dopo non potrai cambiare le risposte.`)) consegna();
@@ -112,6 +117,10 @@ export default function Svolgimento({ tentativoId, domande, iniziali, secondiRim
             {Math.floor(rimasti / 60)}:{String(rimasti % 60).padStart(2, "0")}
           </strong>
         )}
+        {/* Il conto alla rovescia non si legge a ogni secondo: lo screen reader avvisa solo quando manca poco. */}
+        <span className="solo-lettori" aria-live="polite">
+          {rimasti === null || rimasti > 300 ? "" : rimasti > 60 ? "Mancano 5 minuti alla consegna." : rimasti > 0 ? "Manca un minuto alla consegna." : "Tempo scaduto: consegno le risposte."}
+        </span>
       </div>
       <div className="pila">
         {domande.map((d, i) => (
@@ -123,7 +132,7 @@ export default function Svolgimento({ tentativoId, domande, iniziali, secondiRim
           </p>
         )}
         <div>
-          <button type="button" disabled={inCorso} onClick={chiediConsegna}>
+          <button type="button" aria-disabled={inCorso} onClick={chiediConsegna}>
             {inCorso ? "Consegno…" : "Consegna"}
           </button>
         </div>

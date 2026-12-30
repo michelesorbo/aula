@@ -1,6 +1,8 @@
 // Esportazioni in CSV. Docente: solo le sue edizioni e una per volta.
 // Amministratore e ispettore: anche tutte insieme, con gli stessi limiti delle pagine.
-import { creaCsv, elencoOrdini, generaReportFrequenza, getDb, registraAudit, STATI_ORDINE_AMMESSI } from "@/lib/dominio";
+import {
+  consumatore, creaCsv, DA_FARE_ORDINI, elencoOrdini, generaReportFrequenza, getDb, NATURA_ESENTE, normaEsenzione, registraAudit, serveBollo, STATI_ORDINE_AMMESSI, type DaFareOrdine, type EstremiDocumento,
+} from "@/lib/dominio";
 import { dataIso, METODI_PAGAMENTO, oraIso, STATI_EDIZIONE, STATI_ORDINE } from "@/lib/formato";
 import { EDIZIONI_VISIBILI, parametriVisibilita, trovaEdizione } from "@/lib/permessi";
 import { riepilogoEdizioni } from "@/lib/report";
@@ -45,10 +47,23 @@ export async function GET(request: Request, { params }: { params: Promise<{ tipo
       const righe: unknown[][] = [];
       for (const i of iscritti) {
         for (const r of await generaReportFrequenza(i.edizione_id, i.allievo_id, db)) {
-          righe.push([i.edizione_id, i.corso, i.allievo_id, i.nome, r.giorno, r.fasciaOraria, r.durataMinuti, r.modalita, r.attivita]);
+          righe.push([i.edizione_id, i.corso, i.allievo_id, i.nome, r.giorno, r.fasciaOraria, r.durataMinuti, r.modalita, r.attivita, r.minutiSovrapposti ?? 0]);
         }
       }
-      return [["Edizione", "Corso", "Codice allievo", "Allievo", "Giorno", "Fascia oraria", "Minuti", "Modalità", "Attività"], righe];
+      return [["Edizione", "Corso", "Codice allievo", "Allievo", "Giorno", "Fascia oraria", "Minuti", "Modalità", "Attività", "Minuti già contati in un'altra riga"], righe];
+    },
+    /** Report giornalieri archiviati dal worker (CAM-02), uno per allievo e per notte. */
+    async archivio() {
+      const righe = await db.query<{ edizione: string; corso: string; codice: string; nome: string; generato_il: Date; minuti_totali: number; collegamenti: number }>(
+        `SELECT e.id AS edizione, c.titolo AS corso, a.id AS codice, a.nome, r.generato_il, r.minuti_totali, jsonb_array_length(r.righe) AS collegamenti
+           FROM report_frequenza r JOIN edizioni e ON e.id = r.edizione_id JOIN corsi c ON c.id = e.corso_id JOIN allievi a ON a.id = r.allievo_id
+          WHERE ${dove} ORDER BY e.id, a.nome, a.id, r.generato_il`,
+        valori,
+      );
+      return [
+        ["Edizione", "Corso", "Codice allievo", "Allievo", "Report del", "Minuti totali", "Collegamenti"],
+        righe.map((r) => [r.edizione, r.corso, r.codice, r.nome, giornoOra(r.generato_il), r.minuti_totali, r.collegamenti]),
+      ];
     },
     async prove() {
       const righe = await db.query<Record<string, unknown> & { quando: Date; voto: number | null }>(
@@ -79,14 +94,26 @@ export async function GET(request: Request, { params }: { params: Promise<{ tipo
     },
     async ordini() {
       const stato = STATI_ORDINE_AMMESSI.find((s) => s === filtri.stato);
-      const righe = await elencoOrdini({ ...(stato && { stato }), cerca: cerca.get("cerca") ?? "", limite: 100_000 }, db);
+      const daFare = Object.hasOwn(DA_FARE_ORDINI, filtri.stato) ? (filtri.stato as DaFareOrdine) : undefined;
+      const euro = (centesimi: number | null | undefined) => decimale(centesimi == null ? null : centesimi / 100);
+      const estremi = (d: EstremiDocumento | null) => (!d ? ["", ""] : "numero" in d ? [d.numero, d.data] : [`Non serve: ${d.esclusa}`, ""]);
+      const righe = await elencoOrdini({ ...(stato && { stato }), ...(daFare && { daFare }), cerca: cerca.get("cerca") ?? "", limite: 100_000 }, db);
       return [
-        ["Ordine", "Creato il", "Stato", "Edizione", "Corso", "Codice allievo", "Allievo", "Email", "Intestatario", "Codice fiscale o P. IVA", "Indirizzo", "PEC o codice destinatario", "Importo", "Metodo", "Pagato il", "Riferimento", "Chiuso il", "Motivo"],
-        righe.map((o) => [
-          o.id, giornoOra(o.creato_il), STATI_ORDINE[o.stato], o.edizione_id, o.dati.corso, o.allievo_id, o.allievo, o.email,
-          o.dati.intestazione.nome, o.dati.intestazione.codiceFiscale, o.dati.intestazione.indirizzo, o.dati.intestazione.recapito,
-          decimale(o.importo_centesimi / 100), METODI_PAGAMENTO[o.metodo], giornoOra(o.pagato_il), o.riferimento, giornoOra(o.chiuso_il), o.motivo_chiusura,
-        ]),
+        ["Ordine", "Creato il", "Stato", "Edizione", "Corso", "Codice allievo", "Allievo", "Email", "Cliente", "Intestatario", "Codice fiscale", "Partita IVA", "Indirizzo", "CAP", "Comune", "Provincia",
+          "PEC o codice destinatario", "Importo", "Regime IVA", "Aliquota", "Imponibile", "Imposta", "Natura", "Norma", "Bollo", "Metodo", "Pagato il", "Riferimento", "Fattura", "Data fattura",
+          "Recesso il", "Rimborsato", "Nota di credito", "Data nota di credito", "Chiuso il", "Motivo"],
+        righe.map((o) => {
+          const { intestazione: i, iva } = o.dati;
+          const esente = iva?.regime === "esente";
+          return [
+            o.id, giornoOra(o.creato_il), STATI_ORDINE[o.stato], o.edizione_id, o.dati.corso, o.allievo_id, o.allievo, o.email,
+            consumatore(i) ? "Persona" : "Azienda o ente", i.nome, i.codiceFiscale, i.partitaIva, i.indirizzo, i.cap, i.comune, i.provincia, i.recapito,
+            euro(o.importo_centesimi), iva?.regime ?? "non indicato", iva?.aliquota, euro(iva?.imponibile_centesimi), euro(iva?.imposta_centesimi),
+            esente ? NATURA_ESENTE : "", esente ? normaEsenzione(dataIso(o.pagato_il ?? o.creato_il)) : "", iva ? (serveBollo(iva) ? "SI" : "NO") : "",
+            METODI_PAGAMENTO[o.metodo], giornoOra(o.pagato_il), o.riferimento, ...estremi(o.fattura),
+            giornoOra(o.recesso_il), o.stato === "rimborsato" ? euro(o.rimborso_centesimi ?? o.importo_centesimi) : "", ...estremi(o.nota_credito), giornoOra(o.chiuso_il), o.motivo_chiusura,
+          ];
+        }),
       ];
     },
   };

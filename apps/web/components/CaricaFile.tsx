@@ -32,7 +32,8 @@ export default function CaricaFile<T>({ indirizzo, nome, accetta, aiuto, prepara
       <input
         type="file"
         accept={accetta}
-        disabled={stato === "invio"}
+        aria-disabled={stato === "invio"}
+        onClick={(e) => stato === "invio" && e.preventDefault()}
         onChange={async (e) => {
           const campo = e.currentTarget;
           const file = campo.files?.[0];

@@ -3,7 +3,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import {
-  aggiornaUtente, cambiaStatoUtente, creaEdizione, creaInvito, creaUtente, ErroreUtente, getDb, ibanValido, importaAllievi, leggiCsv, registraAudit, RUOLI,
+  aggiornaUtente, cambiaStatoUtente, creaEdizione, creaInvito, creaUtente, ErroreUtente, getDb, ibanValido, importaAllievi, leggiCsv, mandaInvito, registraAudit, RUOLI,
   salvaImpostazioni, salvaVendite, trovaUtente, type DatiUtente, type Regione,
 } from "@/lib/dominio";
 import { campo, giorno, numero, obbligatorio, scelta, spunta, tenta, type Esito } from "@/lib/modulo";
@@ -57,6 +57,14 @@ export async function invita(_precedente: Esito, dati: FormData): Promise<Esito>
   });
 }
 
+export async function invitaPerEmail(_precedente: Esito, dati: FormData): Promise<Esito> {
+  return tenta(async () => {
+    const sessione = await richiediRuolo("amministratore");
+    await mandaInvito(campo(dati, "utenteId", 20), sessione.id, await getDb());
+    return { ok: "Link in partenza verso il suo indirizzo: vale 72 ore e una volta sola." };
+  });
+}
+
 export async function cambiaStato(_precedente: Esito, dati: FormData): Promise<Esito> {
   return tenta(async () => {
     const sessione = await richiediRuolo("amministratore");
@@ -94,10 +102,26 @@ export async function importa(_precedente: Esito, dati: FormData): Promise<Esito
     const edizioneId = campo(dati, "edizioneId", 60) || null;
     if (edizioneId && (await db.query("SELECT 1 FROM edizioni WHERE id = $1", [edizioneId])).length === 0) throw new ErroreUtente("Edizione non trovata.");
     const esito = await importaAllievi(righe, edizioneId, sessione.id, db);
-    const riepilogo = `Allievi creati: ${esito.creati.length}. Iscrizioni: ${esito.iscritti}.`;
-    if (esito.errori.length === 0) return { ok: riepilogo };
+    const inviti = spunta(dati, "invita");
+    const daInvitare = [...esito.creati, ...esito.ripresi];
+    // Un link che non parte non deve fermare gli altri: l'elenco non si può importare due volte.
+    const senzaLink: string[] = [];
+    if (inviti) {
+      for (const id of daInvitare) {
+        try {
+          await mandaInvito(id, sessione.id, db);
+        } catch (e) {
+          if (!(e instanceof ErroreUtente)) throw e;
+          senzaLink.push(`${id} (${e.message})`);
+        }
+      }
+    }
+    const ripresi = esito.ripresi.length === 0 ? "" : ` Si erano registrati da soli senza confermare l'email: ${esito.ripresi.length}. Per entrare serve un nuovo link.`;
+    const riepilogo = `Allievi creati: ${esito.creati.length}. Iscrizioni: ${esito.iscritti}.${ripresi}${inviti ? ` Link di accesso in partenza: ${daInvitare.length - senzaLink.length}.` : ""}`;
+    const mancati = senzaLink.length === 0 ? "" : `Link non partiti, da mandare dalla pagina dell'utente: ${senzaLink.join(", ")}. `;
+    if (esito.errori.length === 0) return mancati ? { ok: riepilogo, errore: mancati.trim() } : { ok: riepilogo };
     const elenco = esito.errori.slice(0, 15).map((e) => `Riga ${e.riga}: ${e.messaggio}`).join(" ");
-    return { ok: riepilogo, errore: `Righe non importate: ${esito.errori.length}. ${elenco}${esito.errori.length > 15 ? " …" : ""}` };
+    return { ok: riepilogo, errore: `${mancati}Righe non importate: ${esito.errori.length}. ${elenco}${esito.errori.length > 15 ? " …" : ""}` };
   });
 }
 
@@ -154,6 +178,7 @@ export async function salvaCatalogo(_precedente: Esito, dati: FormData): Promise
         giorniPagamento: numero(dati, "giorniPagamento", "Giorni per pagare", 1, 60),
         notaPrezzi: campo(dati, "notaPrezzi", 300),
         condizioniVendita: obbligatorio(dati, "condizioniVendita", "Condizioni di vendita", 60_000).replace(/\r\n/g, "\n"),
+        recesso: obbligatorio(dati, "recesso", "Informazioni sul recesso", 60_000).replace(/\r\n/g, "\n"),
       },
       sessione.id,
       await getDb(),

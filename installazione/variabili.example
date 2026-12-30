@@ -1,0 +1,46 @@
+# Variabili di Aula in esercizio. Copia questo file fuori dal repository, per
+# esempio in /etc/aula/variabili, leggibile solo a chi amministra il server
+# (chmod 600), e compilalo lì. Istruzioni in docs/INSTALLAZIONE.md.
+
+# --- Obbligatorie ---
+# Nome pubblico, senza https://. Il DNS deve già puntare a questo server.
+AULA_DOMINIO=
+# Due valori casuali diversi: openssl rand -hex 32
+POSTGRES_PASSWORD=
+AULA_SESSIONE_SEGRETO=
+
+# --- Copia fuori sede dei backup (restic) ---
+# Archivio compatibile con S3, per esempio s3:https://s3.fornitore.example/aula-backup
+RESTIC_REPOSITORY=
+# Cifra la copia: openssl rand -hex 32. Conservala anche altrove: senza, la copia
+# non si apre più.
+RESTIC_PASSWORD=
+AWS_ACCESS_KEY_ID=
+AWS_SECRET_ACCESS_KEY=
+AWS_DEFAULT_REGION=
+
+# --- Email (fase 7, passo 2) ---
+# Una casella vera del dominio autorizzato a spedire, per esempio aula@ente.it
+AULA_POSTA_MITTENTE=
+# smtps://utente:password@smtp.fornitore.example:465, oppure smtp:// con la porta 587.
+# I caratteri speciali vanno codificati: @ è %40, # è %23, $ è %24, % è %25, / è %2F, : è %3A
+AULA_SMTP_URL=
+
+# --- Indirizzo separato per gli SCORM (fase 7, passo 3) ---
+# Un secondo nome, senza https://, che porti a questo stesso server. Meglio un dominio
+# diverso, per esempio corsi-ente.it, che un sottodominio di quello di Aula.
+AULA_SCORM_DOMINIO=
+
+# --- Facoltative ---
+BBB_URL=
+BBB_SECRET=
+BBB_WEBHOOK_URL=
+ANTHROPIC_API_KEY=
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=
+# Solo con un PostgreSQL gestito da un fornitore, al posto di quello incluso.
+DATABASE_URL=
+AULA_DB_HOST_CONSENTITI=
+# Memoria massima dell'app e del worker; i valori predefiniti vanno bene con 4 GB.
+AULA_MEMORIA_WEB=
+AULA_MEMORIA_WORKER=

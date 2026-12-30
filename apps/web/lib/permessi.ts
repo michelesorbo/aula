@@ -1,6 +1,6 @@
 // Chi può vedere o modificare cosa. Ogni pagina, azione e API passa da qui:
 // un id nell'indirizzo non basta mai.
-//   allievo: solo le edizioni a cui è iscritto
+//   allievo: solo le edizioni a cui è iscritto, se non ha esercitato il recesso
 //   docente: le edizioni in cui insegna, i corsi che ha creato o in cui insegna
 //   amministratore: tutto
 //   ispettore: tutto in sola lettura, nella regione assegnata (CAL-05, CAM-03)
@@ -21,7 +21,7 @@ export const EDIZIONI_VISIBILI = `(
   $1 = 'amministratore'
   OR ($1 = 'docente' AND e.docente_id = $2)
   OR ($1 = 'ispettore' AND ($3::text IS NULL OR c.regione = $3))
-  OR ($1 = 'allievo' AND EXISTS (SELECT 1 FROM iscrizioni ii WHERE ii.edizione_id = e.id AND ii.allievo_id = $2)))`;
+  OR ($1 = 'allievo' AND EXISTS (SELECT 1 FROM iscrizioni ii WHERE ii.edizione_id = e.id AND ii.allievo_id = $2 AND ii.chiusa_il IS NULL)))`;
 export const parametriVisibilita = (s: Sessione) => [s.ruolo, s.id, s.ambitoRegione];
 
 const SQL_EDIZIONI = `
@@ -106,7 +106,7 @@ export async function iscrizioneAlCorso(allievoId: string, corsoId: string): Pro
   const [riga] = await db.query<IscrizioneCorso>(
     `SELECT e.id AS edizione_id, c.id AS corso_id, c.titolo AS corso, c.tema, c.copertina_id, c.regione, e.stato, e.data_fine::text
        FROM iscrizioni i JOIN edizioni e ON e.id = i.edizione_id JOIN corsi c ON c.id = e.corso_id
-      WHERE i.allievo_id = $1 AND c.id = $2 AND c.stato <> 'bozza'
+      WHERE i.allievo_id = $1 AND i.chiusa_il IS NULL AND c.id = $2 AND c.stato <> 'bozza'
       ORDER BY (e.stato = 'attiva') DESC, e.data_inizio DESC LIMIT 1`,
     [allievoId, corsoId],
   );

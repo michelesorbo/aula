@@ -5,6 +5,7 @@ import { ErroreUtente } from "../identita/utenti.ts";
 import { registraAudit } from "../registro.ts";
 import { leggiQuiz } from "./corsi.ts";
 import { correggi, mescola, type Domanda } from "./domande.ts";
+import { accessoVerificaFinale } from "./verifica-finale.ts";
 
 export type StatoTentativoQuiz = "in_corso" | "da_correggere" | "superato" | "non_superato";
 export type TentativoQuiz = {
@@ -60,6 +61,12 @@ export async function avviaTentativo(quizId: string, allievoId: string, edizione
     if (quiz.tentativi_massimi !== null && svolti.length >= quiz.tentativi_massimi) {
       throw new ErroreUtente("Hai usato tutti i tentativi disponibili: rivolgiti al docente.");
     }
+    if (quiz.tipo === "verifica_finale") {
+      const accesso = await accessoVerificaFinale(edizioneId, allievoId, tx);
+      if (accesso && !accesso.ammesso) {
+        throw new ErroreUtente(`Per la verifica finale serve almeno il ${accesso.soglia}% di frequenza: finora risulta il ${accesso.frequenza}%.`);
+      }
+    }
     let domande = quiz.domande_estratte !== null && quiz.domande_estratte < quiz.domande.length
       ? mescola(quiz.domande).slice(0, quiz.domande_estratte)
       : quiz.domande;
@@ -87,10 +94,20 @@ function soloPreviste(domande: readonly Domanda[], risposte: unknown): Record<st
   return Object.fromEntries(domande.filter((d) => Object.hasOwn(date, d.id)).map((d) => [d.id, date[d.id]]));
 }
 
+/** A corso concluso, o dopo un recesso, il registro è chiuso: un esercizio lasciato aperto non si consegna più. */
+async function corsoAperto(t: Pick<TentativoQuiz, "edizione_id" | "allievo_id">, db: Db): Promise<boolean> {
+  const aperto = await db.query(
+    `SELECT 1 FROM edizioni e WHERE e.id = $1 AND e.stato = 'attiva'
+        AND NOT EXISTS (SELECT 1 FROM iscrizioni i WHERE i.edizione_id = e.id AND i.allievo_id = $2 AND i.chiusa_il IS NOT NULL)`,
+    [t.edizione_id, t.allievo_id],
+  );
+  return aperto.length > 0;
+}
+
 /** Salva le risposte date finora, senza correggerle. */
 export async function salvaRisposte(tentativoId: string, allievoId: string, risposte: unknown, db: Db, adesso = new Date()): Promise<boolean> {
   const t = await leggiTentativo(tentativoId, db);
-  if (!t || t.allievo_id !== allievoId || t.stato !== "in_corso" || scaduto(t, adesso)) return false;
+  if (!t || t.allievo_id !== allievoId || t.stato !== "in_corso" || scaduto(t, adesso) || !(await corsoAperto(t, db))) return false;
   await db.query("UPDATE tentativi_quiz SET risposte = $2::jsonb WHERE id = $1 AND stato = 'in_corso'", [
     tentativoId,
     JSON.stringify(soloPreviste(t.domande, risposte)),
@@ -150,6 +167,7 @@ export async function inviaTentativo(tentativoId: string, allievoId: string, ris
     const [t] = await tx.query<TentativoQuiz>(`SELECT ${CAMPI} FROM tentativi_quiz WHERE id = $1 FOR UPDATE`, [tentativoId]);
     if (!t || t.allievo_id !== allievoId) throw new ErroreUtente("Tentativo non trovato.");
     if (t.stato !== "in_corso") return t.stato;
+    if (!(await corsoAperto(t, tx))) throw new ErroreUtente("Il corso non è più attivo: l'esercizio non si può consegnare.");
     const valide = scaduto(t, adesso) ? t.risposte : soloPreviste(t.domande, risposte);
     const correzioni: Record<string, Correzione> = {};
     for (const d of t.domande) correzioni[d.id] = { quota: correggi(d, valide[d.id]) };

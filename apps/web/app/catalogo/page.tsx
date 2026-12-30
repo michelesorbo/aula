@@ -50,9 +50,9 @@ export default async function Catalogo({ searchParams }: { searchParams: Promise
           return (
             <article key={c.id} className={`scheda-corso tema-${c.tema}`}>
               <div {...copertina(c.copertina_id)}>
-                <h3>
+                <h2>
                   <Link href={`/catalogo/${c.id}`}>{c.titolo}</Link>
-                </h3>
+                </h2>
               </div>
               <div className="corpo">
                 {c.descrizione && <p>{c.descrizione}</p>}

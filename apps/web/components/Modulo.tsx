@@ -30,6 +30,7 @@ export default function Modulo({ azione, invio, children, valori = {}, conferma,
 
   function gestisci(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
+    if (inCorso) return;
     if (conferma && !window.confirm(conferma)) return;
     const dati = new FormData(evento.currentTarget);
     startTransition(() => invia(dati));
@@ -42,7 +43,7 @@ export default function Modulo({ azione, invio, children, valori = {}, conferma,
       ))}
       {children}
       <div>
-        <button type="submit" className={stile} disabled={inCorso}>
+        <button type="submit" className={stile} aria-disabled={inCorso}>
           {inCorso ? "Attendi…" : invio}
         </button>
       </div>

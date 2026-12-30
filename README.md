@@ -6,6 +6,12 @@ presenze e attestati.
 Altri documenti:
 
 - [docs/GUIDA.md](docs/GUIDA.md): come si usa ogni ruolo e come si installa con un database vero.
+- [docs/privacy/LEGGIMI.md](docs/privacy/LEGGIMI.md): bozze di informativa, registro dei trattamenti e nomine dei fornitori.
+- [docs/VALIDAZIONE-REGIONI.md](docs/VALIDAZIONE-REGIONI.md): domande per l'ufficio accreditamento sulle regole di Calabria, Campania e Piemonte.
+- [docs/ACCESSIBILITA.md](docs/ACCESSIBILITA.md): cosa è stato controllato, limiti noti, come fare la prova con persone che usano tecnologie assistive.
+- [docs/CARICO-E-SICUREZZA.md](docs/CARICO-E-SICUREZZA.md): quanti allievi regge, difetti di sicurezza corretti, incarico per il test indipendente.
+- [docs/CORSI-SICUREZZA.md](docs/CORSI-SICUREZZA.md): corsi sulla sicurezza sul lavoro, confronto con l'Accordo 59/CSR e cosa resta da fare a mano.
+- [docs/VENDITE.md](docs/VENDITE.md): vendere i corsi, con recesso, IVA, fatture e domande per il legale e il commercialista.
 - [docs/lezione-in-aula.md](docs/lezione-in-aula.md): guida operativa per le lezioni.
 - [docs/server-mcp-formazione.md](docs/server-mcp-formazione.md): manuale del server MCP "formazione", con un esempio da provare.
 - [STRUTTURA.md](STRUTTURA.md): nomi di file, funzioni, tabelle e variabili.
@@ -127,8 +133,14 @@ docker compose down -v
 | Comando | Cosa avvia | Serve PostgreSQL? |
 | --- | --- | --- |
 | `npm run dev` | app web in sviluppo su http://localhost:3000 | no |
-| `npm run worker` | job in background: chiude le dirette ogni 15 minuti, prepara i report alle 1:30, registra i solleciti alle 9 dei giorni feriali | sì |
+| `npm run worker` | job in background: chiude le dirette ogni 15 minuti, prepara i report alle 1:30, fa il backup alle 3:30, registra gli allievi fermi alle 9 dei giorni feriali, spedisce le email ogni minuto, fa pulizia di file mai consegnati e conteggi vecchi ogni notte | sì |
 | `npm run accoda -w @aula/worker -- --subito <job> '<json>'` | esegue un job una volta, subito | no |
+| `npm run ripristina -w @aula/worker -- <file>` | ripristina un backup in un database vuoto | sì |
+| `npm run prova-ripristino -w @aula/worker` | prova l'ultimo backup in un database provvisorio, senza toccare i dati | sì |
+| `npm run prova-posta -w @aula/worker -- --dkim=<selettore> <indirizzo>` | controlla server di posta, SPF, DKIM e DMARC, poi spedisce un messaggio di prova | no |
+| `npm run prova-installazione` | prova l'installazione da server in container provvisori ([docs/INSTALLAZIONE.md](docs/INSTALLAZIONE.md)) | no, serve Docker |
+| `npm run prova-carico` | centinaia di allievi finti insieme, in container provvisori ([docs/CARICO-E-SICUREZZA.md](docs/CARICO-E-SICUREZZA.md)) | no, serve Docker |
+| `npm run accessibilita` | apre in Chrome le pagine di ogni ruolo e cerca problemi di accessibilità; prima serve `npm run dev` ([docs/ACCESSIBILITA.md](docs/ACCESSIBILITA.md)) | no |
 | `npm run mcp` | server MCP "formazione" su stdio, usato da Claude Code tramite `.mcp.json` | no |
 | `npm run db:prepara` | migrazioni e dati demo su `DATABASE_URL` | sì |
 | `npm run admin:crea -- "Nome Cognome" email` | primo amministratore di un database senza dati demo | sì |

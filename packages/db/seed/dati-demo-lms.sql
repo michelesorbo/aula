@@ -22,7 +22,7 @@ UPDATE corsi SET tema = 'blu',
   obiettivi = E'- Riconoscere un tentativo di phishing\n- Usare password robuste e la verifica in due passaggi\n- Sapere a chi segnalare un incidente'
   WHERE id = 'CRS-DEMO-001';
 UPDATE corsi SET tema = 'corallo', descrizione = 'Dall''ascolto del cliente alla chiusura della trattativa.' WHERE id = 'CRS-DEMO-002';
-UPDATE corsi SET tema = 'verde', descrizione = 'Le basi della contabilità per chi gestisce una piccola impresa.' WHERE id = 'CRS-DEMO-003';
+UPDATE corsi SET tema = 'verde', descrizione = 'Le basi della contabilità per chi gestisce una piccola impresa.', presa_visione = true WHERE id = 'CRS-DEMO-003';
 
 -- Corso 1 ---------------------------------------------------------------------
 
@@ -76,6 +76,14 @@ INSERT INTO lezioni (modulo_id, titolo, tipo, posizione, pubblicata, durata_minu
    '[{"id": "v1", "tipo": "testo", "testo": "Una **domanda aperta** fa parlare il cliente; una **domanda chiusa** conferma un dettaglio. All''inizio servono le prime, alla fine le seconde."}]'),
   ('10000000-0000-4000-8000-000000000004', 'Dare e avere', 'contenuto', 1, true, 15, 5,
    '[{"id": "p1", "tipo": "testo", "testo": "Ogni operazione si registra due volte: una in **dare** e una in **avere**, per lo stesso importo."}, {"id": "p2", "tipo": "riquadro", "stile": "esempio", "testo": "Compro cancelleria per 50 euro in contanti: 50 in dare su Cancelleria, 50 in avere su Cassa."}]');
+
+INSERT INTO lezioni (id, modulo_id, titolo, tipo, posizione, pubblicata, durata_minuti, pacchetto_id) VALUES
+  ('30000000-0000-4000-8000-000000000006', '10000000-0000-4000-8000-000000000003', 'Gestire le obiezioni', 'scorm', 2, true, 25, 'PKG-DEMO-002'),
+  ('30000000-0000-4000-8000-000000000007', '10000000-0000-4000-8000-000000000004', 'Il bilancio in breve', 'scorm', 2, true, 20, 'PKG-DEMO-003');
+
+-- Campania: attività online da seguire entro il settimo giorno (CAM-06).
+INSERT INTO calendario_asincrono (edizione_id, lezione_id, calendarizzato_il) VALUES
+  ('EDZ-DEMO-002-A', '30000000-0000-4000-8000-000000000006', '2026-11-23');
 
 -- Attività già svolte ---------------------------------------------------------------
 

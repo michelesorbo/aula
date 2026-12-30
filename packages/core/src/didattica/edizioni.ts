@@ -2,7 +2,7 @@
 // Chi chiama ha già verificato che l'utente può gestire l'edizione.
 import { randomBytes } from "node:crypto";
 import type { Db } from "../../../db/src/client.ts";
-import { ErroreUtente } from "../identita/utenti.ts";
+import { DA_CONFERMARE, ErroreUtente } from "../identita/utenti.ts";
 import { notifica, registraAudit } from "../registro.ts";
 
 const codice = (prefisso: string) => `${prefisso}-${randomBytes(4).toString("hex").toUpperCase()}`;
@@ -55,9 +55,15 @@ export async function aggiornaEdizione(id: string, d: DatiEdizione, attore: stri
 export async function iscrivi(edizioneId: string, allieviId: readonly string[], attore: string, db: Db): Promise<number> {
   if (allieviId.length === 0) throw new ErroreUtente("Scegli almeno un allievo.");
   return db.transazione(async (tx) => {
+    const incerti = await tx.query<{ nome: string }>(`SELECT nome FROM utenti WHERE id = ANY ($1::text[]) AND ${DA_CONFERMARE} ORDER BY nome`, [[...allieviId]]);
+    if (incerti.length > 0) {
+      throw new ErroreUtente(
+        `Si è registrato da solo e non ha mai confermato l'email: ${incerti.map((u) => u.nome).join(", ")}. Verifica che sia la persona giusta e mandagli un link per entrare dalla sua scheda in Utenti: poi potrai iscriverlo.`,
+      );
+    }
     const nuove = await tx.query<{ allievo_id: string }>(
       `INSERT INTO iscrizioni (edizione_id, allievo_id) SELECT $1, id FROM allievi WHERE id = ANY ($2::text[])
-       ON CONFLICT DO NOTHING RETURNING allievo_id`,
+       ON CONFLICT (edizione_id, allievo_id) DO UPDATE SET chiusa_il = NULL, origine = 'segreteria' WHERE iscrizioni.chiusa_il IS NOT NULL RETURNING allievo_id`,
       [edizioneId, [...allieviId]],
     );
     const [corso] = await tx.query<{ id: string; titolo: string }>(
@@ -88,13 +94,17 @@ export async function haProveDiFrequenza(edizioneId: string, allievoId: string, 
 
 /** Annulla un'iscrizione solo se non esistono prove di frequenza o di valutazione, né un pagamento da restituire. */
 export async function annullaIscrizione(edizioneId: string, allievoId: string, attore: string, db: Db): Promise<void> {
-  if (await haProveDiFrequenza(edizioneId, allievoId, db)) {
-    throw new ErroreUtente("L'allievo ha già frequentato: l'iscrizione fa parte del registro e non si può annullare.");
-  }
-  const [pagato] = await db.query<{ id: string }>("SELECT id FROM ordini WHERE edizione_id = $1 AND allievo_id = $2 AND stato = 'pagato' LIMIT 1", [edizioneId, allievoId]);
-  if (pagato) throw new ErroreUtente(`L'allievo ha pagato con l'ordine ${pagato.id}: registra lì il rimborso, l'iscrizione si annulla insieme.`);
-  const tolte = await db.query("DELETE FROM iscrizioni WHERE edizione_id = $1 AND allievo_id = $2 RETURNING allievo_id", [edizioneId, allievoId]);
-  if (tolte.length > 0) await registraAudit(db, attore, "annulla_iscrizione", { edizioneId, allievoId });
+  await db.transazione(async (tx) => {
+    // Lo stesso blocco dei pagamenti: uno che arriva intanto aspetta e poi vede l'iscrizione tolta.
+    await tx.query("SELECT 1 FROM edizioni WHERE id = $1 FOR UPDATE", [edizioneId]);
+    if (await haProveDiFrequenza(edizioneId, allievoId, tx)) {
+      throw new ErroreUtente("L'allievo ha già frequentato: l'iscrizione fa parte del registro e non si può annullare.");
+    }
+    const [pagato] = await tx.query<{ id: string }>("SELECT id FROM ordini WHERE edizione_id = $1 AND allievo_id = $2 AND stato = 'pagato' LIMIT 1", [edizioneId, allievoId]);
+    if (pagato) throw new ErroreUtente(`L'allievo ha pagato con l'ordine ${pagato.id}: registra lì il rimborso, l'iscrizione si annulla insieme.`);
+    const tolte = await tx.query("DELETE FROM iscrizioni WHERE edizione_id = $1 AND allievo_id = $2 RETURNING allievo_id", [edizioneId, allievoId]);
+    if (tolte.length > 0) await registraAudit(tx, attore, "annulla_iscrizione", { edizioneId, allievoId });
+  });
 }
 
 // --- Calendario ---------------------------------------------------------------------
@@ -148,6 +158,46 @@ export async function eliminaSessioneLive(id: string, attore: string, db: Db): P
   );
   if (!riga) throw new ErroreUtente("La lezione ha già presenze registrate: fa parte del registro.");
   await registraAudit(db, attore, "elimina_lezione_live", { sessioneId: id, edizioneId: riga.edizione_id, titolo: riga.titolo });
+}
+
+/**
+ * Date delle attività online di un'edizione (CAM-06). `giorno` nullo toglie la
+ * data. Valgono solo le lezioni del corso dell'edizione.
+ */
+export async function salvaCalendarioAsincrono(
+  edizioneId: string,
+  voci: ReadonlyArray<{ lezioneId: string; giorno: string | null }>,
+  attore: string,
+  db: Db,
+): Promise<number> {
+  return db.transazione(async (tx) => {
+    const [e] = await tx.query<{ data_inizio: string; data_fine: string }>("SELECT data_inizio::text, data_fine::text FROM edizioni WHERE id = $1 FOR UPDATE", [edizioneId]);
+    if (!e) throw new ErroreUtente("Edizione non trovata.");
+    const cambi: Array<{ lezioneId: string; prima: string | null; dopo: string | null }> = [];
+    for (const { lezioneId, giorno } of voci) {
+      if (giorno !== null && (giorno < e.data_inizio || giorno > e.data_fine)) throw new ErroreUtente("Le date devono stare dentro quelle dell'edizione.");
+      const [lezione] = await tx.query<{ prima: string | null }>(
+        `SELECT (SELECT k.calendarizzato_il::text FROM calendario_asincrono k WHERE k.edizione_id = e.id AND k.lezione_id = l.id) AS prima
+           FROM lezioni l JOIN moduli m ON m.id = l.modulo_id JOIN edizioni e ON e.corso_id = m.corso_id
+          WHERE l.id = $1 AND e.id = $2`,
+        [lezioneId, edizioneId],
+      );
+      if (!lezione) throw new ErroreUtente("Lezione non trovata.");
+      if (lezione.prima === giorno) continue;
+      if (giorno === null) await tx.query("DELETE FROM calendario_asincrono WHERE edizione_id = $1 AND lezione_id = $2", [edizioneId, lezioneId]);
+      else {
+        await tx.query(
+          `INSERT INTO calendario_asincrono (edizione_id, lezione_id, calendarizzato_il) VALUES ($1, $2, $3)
+           ON CONFLICT (edizione_id, lezione_id) DO UPDATE SET calendarizzato_il = EXCLUDED.calendarizzato_il`,
+          [edizioneId, lezioneId, giorno],
+        );
+      }
+      cambi.push({ lezioneId, prima: lezione.prima, dopo: giorno });
+    }
+    // Una data spostata cambia gli avvisi del registro: resta scritto chi e come.
+    if (cambi.length > 0) await registraAudit(tx, attore, "calendario_attivita_online", { edizioneId, cambi });
+    return cambi.length;
+  });
 }
 
 // --- Presenze ------------------------------------------------------------------------

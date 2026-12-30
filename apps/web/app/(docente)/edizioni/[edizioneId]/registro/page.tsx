@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import PulsanteStampa from "@/components/PulsanteStampa";
+import QuoteFad from "@/components/QuoteFad";
+import Tabella from "@/components/Tabella";
 import TabellaFrequenza from "@/components/TabellaFrequenza";
-import { leggiClasse } from "@/lib/classe";
-import { avvisiFrequenza, getDb, leggiCorso, leggiImpostazioni, regoleRegione, strutturaCorso } from "@/lib/dominio";
-import { dataIso, dataOra, giornoEsteso, minuti, ora, STATI_TENTATIVO, TIPI_LEZIONE } from "@/lib/formato";
-import { sessioniInCalendario } from "@/lib/letture";
+import { getDb, registroEdizione } from "@/lib/dominio";
+import { data, dataIso, dataOra, giornoEsteso, minuti, ora, STATI_TENTATIVO, TIPI_LEZIONE } from "@/lib/formato";
 import { richiediEdizione } from "@/lib/permessi";
 import Intestazione from "../Intestazione";
 
@@ -17,22 +18,10 @@ export async function generateMetadata({ params }: { params: Promise<{ edizioneI
 // allievo (CAL-04, CAM-04), stampabile (CAL-07).
 export default async function Registro({ params }: { params: Promise<{ edizioneId: string }> }) {
   const { sessione, edizione } = await richiediEdizione((await params).edizioneId);
-  const db = await getDb();
-  const [corso, moduli, sessioni, classe, tentativi, { ente }] = await Promise.all([
-    leggiCorso(edizione.corso_id, db),
-    strutturaCorso(edizione.corso_id, db, { soloPubblicate: true }),
-    sessioniInCalendario(sessione, { edizioneId: edizione.id }),
-    leggiClasse(edizione),
-    db.query<{ allievo_id: string; titolo: string; stato: string; punteggio: string | null }>(
-      `SELECT t.allievo_id, p.titolo, t.stato, t.punteggio::text
-         FROM tentativi_scorm t JOIN pacchetti_scorm p ON p.id = t.pacchetto_id
-        WHERE t.edizione_id = $1 ORDER BY p.titolo`,
-      [edizione.id],
-    ),
-    leggiImpostazioni(db),
-  ]);
-  const regole = regoleRegione(edizione.regione);
-  const concluse = sessioni.filter((s) => s.chiusa_il).map((s) => ({ titolo: s.titolo, inizioPrevisto: s.inizio_previsto, finePrevista: s.fine_prevista }));
+  const registro = await registroEdizione(edizione.id, await getDb());
+  if (!registro) notFound();
+  const { ente, regole, programma, sessioni, schede, fad, archivio } = registro;
+  const pdf = `/edizioni/${edizione.id}/registro/pdf`;
 
   return (
     <>
@@ -40,17 +29,20 @@ export default async function Registro({ params }: { params: Promise<{ edizioneI
         <a className="pulsante secondario" href={`/api/esporta/frequenza?edizione=${edizione.id}`} download>
           Scarica in CSV
         </a>
+        <a className="pulsante secondario" href={pdf}>
+          Report PDF di fine corso
+        </a>
         <PulsanteStampa />
       </Intestazione>
       <p className="nota">
-        {ente.nome}. Orari in ora italiana, misurati dal server. Gli avvisi applicano le regole di {regole.regione} ({regole.stato}): sono casi da controllare, non un giudizio di
+        {ente && `${ente}. `}Orari in ora italiana, misurati dal server. Gli avvisi applicano le regole di {regole.regione} ({regole.stato}): sono casi da controllare, non un giudizio di
         conformità. Generato il {dataOra(new Date())}.
       </p>
 
       <section>
         <h2>Programma</h2>
-        {corso!.riferimento_normativo && <p>{corso!.riferimento_normativo}</p>}
-        {moduli.map((m) => (
+        {registro.edizione.riferimentoNormativo && <p>{registro.edizione.riferimentoNormativo}</p>}
+        {programma.map((m) => (
           <div key={m.id}>
             <h3>{m.titolo}</h3>
             <ul>
@@ -69,49 +61,67 @@ export default async function Registro({ params }: { params: Promise<{ edizioneI
         {sessioni.length === 0 ? (
           <p>Nessuna lezione in aula o in diretta.</p>
         ) : (
-          <div className="tabella">
-            <table>
-              <thead>
-                <tr>
-                  <th>Lezione</th>
-                  <th>Giorno</th>
-                  <th>Orario</th>
-                  <th>Dove</th>
-                  <th>Stato</th>
+          <Tabella nome="Calendario delle lezioni">
+            <thead>
+              <tr>
+                <th>Lezione</th>
+                <th>Giorno</th>
+                <th>Orario</th>
+                <th>Dove</th>
+                <th>Stato</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sessioni.map((s) => (
+                <tr key={s.id}>
+                  <td>{s.titolo}</td>
+                  <td>
+                    {giornoEsteso(s.inizio_previsto)} {dataIso(s.inizio_previsto).slice(0, 4)}
+                  </td>
+                  <td>
+                    {ora(s.inizio_previsto)}–{ora(s.fine_prevista)}
+                  </td>
+                  <td>{s.modalita === "presenza" ? `In presenza${s.luogo ? `, ${s.luogo}` : ""}` : s.piattaforma || "Videoconferenza"}</td>
+                  <td>{s.chiusa_il ? "Conclusa" : "Non conclusa"}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {sessioni.map((s) => (
-                  <tr key={s.id}>
-                    <td>{s.titolo}</td>
-                    <td>
-                      {giornoEsteso(s.inizio_previsto)} {dataIso(s.inizio_previsto).slice(0, 4)}
-                    </td>
-                    <td>
-                      {ora(s.inizio_previsto)}–{ora(s.fine_prevista)}
-                    </td>
-                    <td>{s.modalita === "presenza" ? `In presenza${s.luogo ? `, ${s.luogo}` : ""}` : s.piattaforma || "Videoconferenza"}</td>
-                    <td>{s.chiusa_il ? "Conclusa" : "Non conclusa"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </Tabella>
         )}
+        <QuoteFad {...fad} />
+      </section>
+
+      <section>
+        <h2>Report giornalieri</h2>
+        <p>
+          {archivio.report === 0 ? (
+            "Nessun report archiviato: li crea ogni notte il servizio in background."
+          ) : (
+            <>
+              {archivio.report} archiviati, l&apos;ultimo il {dataOra(archivio.ultimo!)}.{" "}
+              <a href={`/api/esporta/archivio?edizione=${edizione.id}`} download>
+                Scarica l&apos;elenco in CSV
+              </a>
+            </>
+          )}{" "}
+          {archivio.conservareFinoAl && `Da conservare almeno fino al ${data(archivio.conservareFinoAl)} (CAM-02, regola in bozza).`}
+        </p>
       </section>
 
       <h2>Presenze e fruizione</h2>
-      {classe.map((a) => {
-        const avvisi = avvisiFrequenza(a.report, regole, concluse);
-        const scorm = tentativi.filter((t) => t.allievo_id === a.id);
+      {schede.map(({ allievo, righe, totali, frequenza, attivita, avvisi, contenutiScorm, presaVisione }) => {
         return (
-          <section key={a.id} style={{ marginBottom: "2rem" }}>
+          <section key={allievo.id} style={{ marginBottom: "2rem" }}>
             <h3>
-              {a.nome} <span className="nota">{a.id}</span>
+              {allievo.nome} <span className="nota">{allievo.id}</span>
             </h3>
             <p className="nota">
-              Sincrona {minuti(a.totali.sincrona)} · asincrona {minuti(a.totali.asincrona)} · totale {minuti(a.totali.totale)} ({a.frequenza}% delle ore) · attività completate{" "}
-              {a.percorso.completate} di {a.percorso.totale}
+              Sincrona {minuti(totali.sincrona)} · asincrona {minuti(totali.asincrona)} · totale {minuti(totali.totale)} ({frequenza}% delle ore) · attività completate{" "}
+              {attivita.completate} di {attivita.totale} ·{" "}
+              {registro.edizione.chiedePresaVisione && (presaVisione ? `scheda del corso letta il ${dataOra(presaVisione)} · ` : "scheda del corso non ancora confermata · ")}
+              <a href={`${pdf}?allievo=${allievo.id}`} aria-label={`Scheda PDF di ${allievo.nome}`}>
+                Scheda PDF
+              </a>
             </p>
             {avvisi.length > 0 && (
               <ul className="avvisi">
@@ -122,16 +132,16 @@ export default async function Registro({ params }: { params: Promise<{ edizioneI
                 ))}
               </ul>
             )}
-            <TabellaFrequenza righe={a.report} />
-            {scorm.length > 0 && (
+            <TabellaFrequenza righe={righe} />
+            {contenutiScorm.length > 0 && (
               <p className="nota">
-                Contenuti SCORM: {scorm.map((t) => `${t.titolo} (${STATI_TENTATIVO[t.stato] ?? t.stato}${t.punteggio ? `, ${t.punteggio}` : ""})`).join("; ")}
+                Contenuti SCORM: {contenutiScorm.map((t) => `${t.titolo} (${STATI_TENTATIVO[t.stato] ?? t.stato}${t.punteggio ? `, ${t.punteggio}` : ""})`).join("; ")}
               </p>
             )}
           </section>
         );
       })}
-      {classe.length === 0 && <p>Nessun iscritto.</p>}
+      {schede.length === 0 && <p>Nessun iscritto.</p>}
     </>
   );
 }

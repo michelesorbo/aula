@@ -77,10 +77,11 @@ export function Campo({ nome, aiuto, largo, children }: { nome: string; aiuto?: 
   );
 }
 
-export function Spunta({ nome, testo, aiuto, attiva = false }: { nome: string; testo: ReactNode; aiuto?: ReactNode; attiva?: boolean }) {
+/** `fissa`: accesa e non modificabile, perché la impone un'altra scelta. Cambiandola serve una `key` diversa. */
+export function Spunta({ nome, testo, aiuto, attiva = false, fissa = false }: { nome: string; testo: ReactNode; aiuto?: ReactNode; attiva?: boolean; fissa?: boolean }) {
   return (
     <label className="spunta">
-      <input type="checkbox" name={nome} defaultChecked={attiva} />
+      <input type="checkbox" name={nome} defaultChecked={attiva || fissa} disabled={fissa} />
       <span>
         {testo}
         {aiuto && <small>{aiuto}</small>}

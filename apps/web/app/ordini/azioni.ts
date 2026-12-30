@@ -4,11 +4,12 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
-  annullaOrdine, apriPagamento, chiudiPagamento, chiudiProblema, confermaPagamento, controllaPagamento, creaOrdine, ErroreUtente, getDb, leggiImpostazioni, leggiOrdine, notifica, rimborsaOrdine,
-  type Ordine,
+  annullaOrdine, apriPagamento, chiudiPagamento, chiudiProblema, confermaPagamento, controllaPagamento, creaOrdine, ErroreUtente, getDb, leggiImpostazioni, leggiImporto, leggiOrdine, notifica, recediOrdine, recessoValido, registraDocumento,
+  respingiRecesso, rimborsaOrdine,
+  type Ordine, type TipoCliente,
 } from "@/lib/dominio";
-import { euro } from "@/lib/formato";
-import { campo, numero, scelta, spunta, tenta, type Esito } from "@/lib/modulo";
+import { dataIso, euro, istanteItaliano } from "@/lib/formato";
+import { campo, giorno, numero, obbligatorio, scelta, spunta, tenta, type Esito } from "@/lib/modulo";
 import { richiediRuolo, type Sessione } from "@/lib/sessione";
 import { configStripe, indirizzoPubblico, metodiPagamento, pagamentoSimulato } from "@/lib/vendite";
 
@@ -19,17 +20,22 @@ export async function ordina(_precedente: Esito, dati: FormData): Promise<Esito>
     const sessione = await richiediRuolo("allievo");
     if (!spunta(dati, "accetto")) throw new ErroreUtente("Per ordinare devi accettare le condizioni di vendita.");
     const db = await getDb();
-    const metodo = scelta(dati, "metodo", metodiPagamento((await leggiImpostazioni(db)).vendite));
+    const metodo = scelta(dati, "metodo", metodiPagamento(await leggiImpostazioni(db)));
     const id = await creaOrdine(
       campo(dati, "edizioneId", 60),
       sessione.id,
       {
         metodo,
         intestazione: {
-          nome: campo(dati, "intestatario", 200), codiceFiscale: campo(dati, "codiceFiscale", 20), indirizzo: campo(dati, "indirizzo", 300), recapito: campo(dati, "recapito", 200),
+          tipo: scelta<TipoCliente>(dati, "tipoCliente", ["persona", "azienda"]),
+          nome: campo(dati, "intestatario", 200), codiceFiscale: campo(dati, "codiceFiscale", 20), partitaIva: campo(dati, "partitaIva", 20),
+          indirizzo: campo(dati, "indirizzo", 200), cap: campo(dati, "cap", 10), comune: campo(dati, "comune", 100), provincia: campo(dati, "provincia", 5),
+          recapito: campo(dati, "recapito", 200),
         },
         importoVisto: numero(dati, "importoVisto", "Prezzo", 1, 9_999_999),
         condizioniViste: numero(dati, "condizioniViste", "Condizioni", 1, 1_000_000),
+        recessoVisto: numero(dati, "recessoVisto", "Recesso", 1, 1_000_000),
+        avvioAnticipato: spunta(dati, "avvioAnticipato"),
       },
       db,
     );
@@ -64,6 +70,19 @@ export async function annullaMio(_precedente: Esito, dati: FormData): Promise<Es
     await chiudiPagamento(ordine.id, configStripe(), await getDb());
     await annullaOrdine(ordine.id, "Annullato dall'allievo", sessione.id, await getDb());
     return { ok: "Ordine annullato." };
+  });
+}
+
+/** "Conferma recesso": secondo passo della funzione online. La ricevuta è nella pagina dell'ordine e, se la posta è attiva, per email. */
+export async function recedi(_precedente: Esito, dati: FormData): Promise<Esito> {
+  return tenta(async () => {
+    const { sessione, ordine } = await ordineProprio(dati);
+    const db = await getDb();
+    // Una pagina di pagamento rimasta aperta non deve incassare dopo il recesso.
+    if (ordine.stato !== "pagato") await chiudiPagamento(ordine.id, configStripe(), db);
+    await recediOrdine(ordine.id, { nome: obbligatorio(dati, "nome", "Nome e cognome", 200), canale: "online" }, sessione.id, db);
+    revalidatePath("/", "layout");
+    redirect(`/ordini/${ordine.id}`);
   });
 }
 
@@ -157,7 +176,49 @@ export async function annulla(_precedente: Esito, dati: FormData): Promise<Esito
 export async function rimborsa(_precedente: Esito, dati: FormData): Promise<Esito> {
   return tenta(async () => {
     const sessione = await richiediRuolo("amministratore");
-    const { iscrizioneTolta } = await rimborsaOrdine(campo(dati, "ordineId", 30), campo(dati, "motivo", 500), sessione.id, await getDb());
+    const db = await getDb();
+    const ordineId = campo(dati, "ordineId", 30);
+    const ordine = await leggiOrdine(ordineId, db);
+    const somma = campo(dati, "somma", 20);
+    const { iscrizioneTolta } = await rimborsaOrdine(ordineId, campo(dati, "motivo", 500), sessione.id, db, somma ? leggiImporto(somma) : undefined);
+    if (ordine && recessoValido(ordine)) return { ok: "Rimborso registrato: l'allievo riceve una notifica." };
     return { ok: iscrizioneTolta ? "Rimborso registrato e iscrizione annullata." : "Rimborso registrato. L'iscrizione resta: l'allievo ha già frequentato e fa parte del registro." };
+  });
+}
+
+/** Recesso arrivato alla segreteria per email, lettera o a voce: vale come quello online. */
+export async function registraRecesso(_precedente: Esito, dati: FormData): Promise<Esito> {
+  return tenta(async () => {
+    const sessione = await richiediRuolo("amministratore");
+    const db = await getDb();
+    const ordineId = campo(dati, "ordineId", 30);
+    const ricevuto = giorno(dati, "ricevutoIl", "Ricevuto il");
+    const adesso = new Date();
+    const ordine = await leggiOrdine(ordineId, db);
+    if (ordine && ordine.stato !== "pagato") await chiudiPagamento(ordineId, configStripe(), db);
+    // Di un giorno passato l'ora non si conosce: conta fino a mezzanotte.
+    const quando = ricevuto === dataIso(adesso) ? adesso : istanteItaliano(ricevuto, "23:59");
+    const { daRimborsare } = await recediOrdine(ordineId, { nome: obbligatorio(dati, "nome", "Nome e cognome", 200), canale: "segreteria", ricevutoIl: quando }, sessione.id, db);
+    return { ok: daRimborsare ? "Recesso registrato: il corso è chiuso, ora va restituita la somma." : "Recesso registrato: l'ordine è annullato." };
+  });
+}
+
+export async function respingi(_precedente: Esito, dati: FormData): Promise<Esito> {
+  return tenta(async () => {
+    const sessione = await richiediRuolo("amministratore");
+    await respingiRecesso(campo(dati, "ordineId", 30), campo(dati, "motivo", 500), sessione.id, await getDb());
+    return { ok: "Recesso non accolto: il corso è di nuovo aperto e l'allievo riceve una notifica." };
+  });
+}
+
+/** Estremi della fattura o della nota di credito, emesse con il programma di fatturazione. */
+export async function annotaDocumento(_precedente: Esito, dati: FormData): Promise<Esito> {
+  return tenta(async () => {
+    const sessione = await richiediRuolo("amministratore");
+    const tipo = scelta(dati, "tipo", ["fattura", "nota_credito"]);
+    const documento = campo(dati, "numero", 50);
+    const estremi = documento ? { numero: documento, data: giorno(dati, "data", "Data") } : { esclusa: campo(dati, "esclusa", 300) };
+    await registraDocumento(campo(dati, "ordineId", 30), tipo, estremi, sessione.id, await getDb());
+    return { ok: "Salvato." };
   });
 }

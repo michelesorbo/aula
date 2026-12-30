@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Campo, Titolo, Vuoto } from "@/components/Pagina";
+import Tabella from "@/components/Tabella";
 import { getDb, registraAudit } from "@/lib/dominio";
 import { dataOra } from "@/lib/formato";
 import { EDIZIONI_VISIBILI, parametriVisibilita } from "@/lib/permessi";
@@ -39,35 +40,33 @@ export default async function Attivita({ searchParams }: { searchParams: Promise
       {righe.length === 0 ? (
         <Vuoto titolo="Nessuna operazione trovata" />
       ) : (
-        <div className="tabella">
-          <table>
-            <thead>
-              <tr>
-                <th>Quando</th>
-                <th>Chi</th>
-                <th>Operazione</th>
-                <th>Dettagli</th>
+        <Tabella nome="Operazioni registrate">
+          <thead>
+            <tr>
+              <th>Quando</th>
+              <th>Chi</th>
+              <th>Operazione</th>
+              <th>Dettagli</th>
+            </tr>
+          </thead>
+          <tbody>
+            {righe.map((r) => (
+              <tr key={r.id}>
+                <td style={{ whiteSpace: "nowrap" }}>{dataOra(r.creato_il)}</td>
+                <td>
+                  {r.nome ?? r.attore} {r.nome && <span className="nota">{r.attore}</span>}
+                </td>
+                <td>{r.azione.replaceAll("_", " ")}</td>
+                <td className="nota" style={{ overflowWrap: "anywhere" }}>
+                  {Object.entries(r.dettagli)
+                    .filter(([, v]) => v !== null && v !== "")
+                    .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
+                    .join(" · ")}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {righe.map((r) => (
-                <tr key={r.id}>
-                  <td style={{ whiteSpace: "nowrap" }}>{dataOra(r.creato_il)}</td>
-                  <td>
-                    {r.nome ?? r.attore} {r.nome && <span className="nota">{r.attore}</span>}
-                  </td>
-                  <td>{r.azione.replaceAll("_", " ")}</td>
-                  <td className="nota" style={{ overflowWrap: "anywhere" }}>
-                    {Object.entries(r.dettagli)
-                      .filter(([, v]) => v !== null && v !== "")
-                      .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
-                      .join(" · ")}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </Tabella>
       )}
       {righe.length === MASSIMO && <p className="nota">Sono mostrate le ultime {MASSIMO} operazioni: usa la ricerca per restringere.</p>}
     </>

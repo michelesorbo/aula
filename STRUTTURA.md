@@ -346,3 +346,238 @@ layout e nessun attestato li usa più.
 | `apps/web/components/EditorLayout.tsx` | editor: trascinamento, frecce, loghi, campi personalizzati |
 | `apps/web/components/FoglioAttestato.tsx`, `SchedaLayout.tsx` | foglio, uguale in miniatura, a schermo e in stampa; scheda con i comandi |
 | `apps/web/lib/attestati.ts` | `valoriAttestato`: i dati dell'attestato da scrivere sul foglio |
+
+### Avvisi regionali, quote FAD e conservazione (`0007`, `0010`)
+
+Restano **avvisi**, mai giudizi di conformità: le regole sono in bozza.
+
+| Tabella | Novità |
+| --- | --- |
+| `calendario_asincrono` | data di un'attività online per edizione (CAM-06) |
+| `corsi` | `ore_teoria`: base delle quote FAD di Calabria e Piemonte. Vuota = controllo non fatto |
+| `report_frequenza` | sola aggiunta, imposta dal database (CAM-02) |
+
+| File | Cosa contiene |
+| --- | --- |
+| `packages/core/src/regioni/index.ts` | `avvisiFrequenza` (anche pausa CAL-03 e settimo giorno CAM-06), `conservazioneMinima` |
+| `packages/core/src/regioni/quote.ts` | `quotaFadEdizione`, `avvisiQuotaFad` (COM-01, PIE-03, PIE-04, CAM-07) |
+| `packages/core/src/formazione/consultazioni.ts` | `calendarioAsincrono` |
+| `packages/core/src/didattica/edizioni.ts` | `salvaCalendarioAsincrono` |
+| `apps/web/components/QuoteFad.tsx` | ore previste e avvisi sulle quote, in calendario e registro |
+| `apps/web/app/api/esporta/[tipo]/route.ts` | tipo `archivio`: report giornalieri in CSV |
+| `packages/core/test/avvisi.test.ts` | test |
+
+### Conferma di presenza negli SCORM (`0008_verifica_presenza_scorm.sql`)
+
+`eventi_fruizione` accetta `verifica_presenza_mostrata`, `_confermata` e `_mancata`.
+Finché manca la conferma il tempo non si conta: lo decide il server, non il browser.
+
+| File | Cosa contiene |
+| --- | --- |
+| `packages/core/src/scorm/verifica-presenza.ts` | `impostazioniVerifica`, `verificaAperta`, `registraVerificaPresenza`, `secondiSenzaConferma` |
+| `packages/core/src/frequenza/report.ts` | toglie il tempo in attesa di conferma, lo ferma se la richiesta non arriva mai; `minutiContati` e `minutiSovrapposti` per le attività aperte insieme |
+| `apps/web/app/api/scorm/[tentativoId]/presenza/route.ts` | riceve richieste e conferme |
+| `apps/web/components/ConfermaPresenza.tsx`, `VerificaPresenza.tsx` | finestra "Sei ancora qui?", comune a lezioni e SCORM |
+| `fixtures/scorm/demo-contabilita/`, `demo-vendita/` | pacchetti dimostrativi per Calabria e Campania |
+
+### Registro in PDF, verbale e scheda del corso (`0009_verifica_finale_e_scheda.sql`)
+
+| Tabella | Novità |
+| --- | --- |
+| `corsi` | `verifica_con_frequenza` (ASR-03) e `presa_visione` (ASR-08), spente all'inizio; nei corsi sulla sicurezza le accende Aula |
+| `prese_visione` | una per iscrizione, con la copia della scheda letta. Sola aggiunta |
+
+| File | Cosa contiene |
+| --- | --- |
+| `packages/core/src/didattica/registro-edizione.ts` | `registroEdizione`: dati comuni a pagina e PDF |
+| `packages/core/src/didattica/scheda-corso.ts` | `schedaCorso`, `presaVisione`, `confermaPresaVisione` |
+| `packages/core/src/didattica/verifica-finale.ts` | `percentualeFrequenza`, `accessoVerificaFinale`, `verbaleVerifica` |
+| `apps/web/lib/pdf.ts` | impaginazione comune: titoli, tabelle, numeri di pagina |
+| `apps/web/lib/pdf-registro.ts`, `pdf-verbale.ts` | report di fine corso (CAL-07) e verbale (ASR-06) |
+| `apps/web/app/(docente)/edizioni/[edizioneId]/registro/pdf/route.ts` | report dell'edizione, o di un allievo con `?allievo=` |
+| `apps/web/app/(docente)/edizioni/[edizioneId]/verbale/route.ts` | verbale della verifica finale |
+| `apps/web/app/(allievo)/corsi/[corsoId]/scheda/` | scheda del corso e presa visione |
+| `packages/core/test/requisiti-corso.test.ts`, `apps/web/test/verbale.test.ts` | test |
+
+### Backup notturno
+
+| File | Cosa contiene |
+| --- | --- |
+| `apps/worker/src/jobs/backup-notturno.ts` | job delle 3:30: `backupNotturno`, `verificaCartellaBackup`, `leggiBackup`, `ripristinaBackup`, `riallineaPacchetti`. Formato `aula-backup/2`: una riga JSON per blocco di record |
+| `packages/core/src/registro.ts` | `statoBackup`: ultimo esito, mostrato in Impostazioni |
+| `apps/worker/src/ripristina.ts` | comando `npm run ripristina -w @aula/worker -- <file o cartella>` |
+| `apps/worker/src/jobs/copia-fuori-sede.ts` | job delle 4:30: `copiaFuoriSede` manda l'ultimo backup in un archivio restic cifrato; `ultimoBackup` |
+| `apps/worker/src/verifica-ripristino.ts` | `verificaRipristino`: ripristina in un database vuoto e confronta righe, numeratori e file |
+| `apps/worker/src/prova-ripristino.ts` | comando `npm run prova-ripristino -w @aula/worker -- [--fuori-sede]`, in un database provvisorio |
+| `apps/worker/test/copia-fuori-sede.test.ts` | test, con un restic finto |
+| `packages/core/src/file-caricati.ts` | `cartellaFile`: dove stanno i file caricati |
+| `apps/worker/test/backup-notturno.test.ts` | test di backup e ripristino |
+
+### Installazione su un server (fase 7, passo 1)
+
+| File | Cosa contiene |
+| --- | --- |
+| `docs/INSTALLAZIONE.md` | istruzioni: installare, copiare, provare il ripristino, ripartire su un server nuovo |
+| `Dockerfile`, `.dockerignore` | immagine unica per app web, worker e migrazioni |
+| `docker-compose.produzione.yml` | `caddy`, `web`, `worker`, `postgres` e `prepara` (migrazioni prima dell'avvio) |
+| `installazione/Caddyfile` | HTTPS con certificato automatico, per Aula e per il dominio dei contenuti SCORM |
+| `installazione/variabili.example` | modello delle variabili, da compilare fuori dal repository |
+| `scripts/prova-installazione.ts` | `npm run prova-installazione`: prova tutto in container provvisori, compresa la perdita del server |
+
+### Privacy (fase 7, passo 4)
+
+Bozze ricavate dal codice, da validare. Una nuova tabella con dati personali o un nuovo
+servizio esterno vanno aggiunti al registro e, se serve, alle informative.
+
+| File | Cosa contiene |
+| --- | --- |
+| `docs/privacy/LEGGIMI.md` | ordine delle cose da fare, fornitori, tempi di conservazione, cosa manca in Aula, domande per il DPO |
+| `docs/privacy/informativa-allievi.txt` | testo semplice da incollare in Impostazioni |
+| `docs/privacy/informativa-personale.txt` | per docenti, amministratori e ispettori |
+| `docs/privacy/registro-trattamenti.md` | registro del titolare, con le tabelle del database per ogni trattamento |
+| `docs/privacy/nomina-responsabile.md` | modello di accordo con i fornitori e allegati |
+
+### Regole regionali (fase 7, passo 5)
+
+| File | Cosa contiene |
+| --- | --- |
+| `docs/VALIDAZIONE-REGIONI.md` | fascicolo per l'ufficio accreditamento: domande D1-D26, conferme rapide, foglio di validazione, cosa cambia nel codice |
+| `REQUISITI-NORMATIVI.md` | requisiti con ID e atti; ogni ID nuovo rimanda alla sua domanda |
+
+### Accessibilità (fase 7, passo 6)
+
+| File | Cosa contiene |
+| --- | --- |
+| `docs/ACCESSIBILITA.md` | controlli fatti, limiti noti, prova con le persone, regole per chi prepara i corsi, norme |
+| `scripts/accessibilita.ts` | `npm run accessibilita`: axe-core su ogni tipo di pagina, per ruolo, a 1280 e 320 pixel |
+| `apps/web/components/Tabella.tsx` | tabella larga che si scorre anche con la tastiera |
+| `apps/web/components/useFuoco.ts` | `useFuoco`, `useFuocoPerso`: dove va il fuoco quando un elemento compare o sparisce |
+
+Regole per le pagine nuove: un titolo di pagina che dica di quale corso o lezione si tratta (codici, non nomi
+di persone); `aria-disabled` e non `disabled` sul pulsante che si è appena premuto; i messaggi che
+compaiono da soli in una zona `aria-live` già presente nella pagina.
+
+### Carico e sicurezza (`0012_sicurezza_e_carico.sql`, fase 7, passo 7)
+
+| File | Cosa contiene |
+| --- | --- |
+| `docs/CARICO-E-SICUREZZA.md` | risultati della prova di carico, difetti corretti, limiti noti, incarico per il test indipendente |
+| `scripts/prova-carico.ts` | `npm run prova-carico`: tre anni di dati inventati, allievi finti, tempi e controllo che non si perda nulla |
+| `packages/core/src/errori.ts` | `ErroreUtente`: errore da mostrare così com'è |
+| `packages/core/src/identita/limiti.ts` | `inFila` (una richiesta alla volta per chiave), `entroIlLimite` (conta prima di agire) |
+| `apps/web/lib/csp.ts` | `cspPagina`, `haCspPropria`: Content-Security-Policy, messa da `proxy.ts` |
+| `apps/web/lib/flusso.ts` | `flussoFile`: file inviato a pezzi, aperto solo quando qualcuno legge |
+| `apps/worker/src/jobs/pulizia.ts` | job dell'1:00: toglie file mai consegnati, caricamenti interrotti e conteggi vecchi di un giorno |
+| `packages/core/test/difese.test.ts`, `apps/web/test/difese.test.ts` | test delle difese |
+
+| Tabella | Novità |
+| --- | --- |
+| `utenti` | `origine` (`segreteria` o `registrazione`): un account registrato da solo e mai confermato passa alla segreteria se lo importa |
+| `tentativi_accesso` | conta anche i limiti d'uso, con l'azione tra parentesi al posto dell'email: `(registrazione)`, `(caricamento)`, `(tutor in 60 minuti)` |
+| `allievi`, `docenti`, `utenti`, `presenze_live` | codici da 4 a 8 cifre: dopo `ALL-9999` viene `ALL-10000` |
+| `audit_log`, `consegne` | indici per le ricerche frequenti |
+
+Regole per il codice nuovo: ogni azione che un allievo può ripetere a volontà passa da `entroIlLimite`; chi
+legge e poi scrive in base a ciò che ha letto prende prima `inFila`; una pagina nuova non può caricare
+script, dati o riquadri da altri siti senza aggiungerli a `cspPagina`.
+
+### Corsi sulla sicurezza (`0013_corsi_sicurezza.sql`, fase 7, passo 8)
+
+| Tabella | Novità |
+| --- | --- |
+| `corsi` | `sicurezza_lavoro`, con il vincolo `corsi_regole_sicurezza` (almeno 90%, blocco della verifica, presa visione se c'è e-learning); `progetto`, i nomi per la scheda progettuale |
+
+| File | Cosa contiene |
+| --- | --- |
+| `docs/CORSI-SICUREZZA.md` | confronto di verbale, scheda e fascicolo con l'Accordo 59/CSR; limiti; cosa resta all'ente |
+| `packages/core/src/didattica/corsi.ts` | `Progetto`, `haElearning`, `regoleSicurezza`: accende le regole quando il corso si salva |
+| `packages/core/src/didattica/scheda-corso.ts` | `progettuale` (elementi 2-10 della parte IV, 3.3.4) e `mancanzeProgetto` |
+| `packages/core/src/didattica/verifica-finale.ts` | `verificheFinali`, `QUOTA_RISPOSTE_ESATTE`; nel verbale ammessi, risposte esatte e prove fuori da Aula |
+| `packages/core/src/didattica/progressi.ts` | `Percorso.schedaDaConfermare`: lezioni bloccate fino alla conferma |
+| `apps/web/components/SchedaCorso.tsx` | contenuto della scheda, comune ad allievo e personale |
+| `apps/web/components/RegoleCorso.tsx` | le tre spunte collegate |
+| `apps/web/app/(docente)/edizioni/[edizioneId]/scheda/` | scheda dell'edizione, da stampare per il fascicolo |
+
+### Recesso, IVA e fatture (`0014_vendite.sql`, fase 7, passo 9)
+
+| Tabella | Novità |
+| --- | --- |
+| `edizioni` | `iva`: `da_decidere`, `ordinaria`, `esente` |
+| `iscrizioni` | `chiusa_il`: accesso chiuso dopo un recesso, il registro resta |
+| `ordini` | `recesso_il`, `recesso`, `rimborso_centesimi`, `fattura`, `nota_credito`; in `dati` anche `iva`, `recesso` (testo letto) e `avvioAnticipato` |
+| `posta_in_uscita` | tipi `conferma_ordine` e `ricevuta_recesso` |
+| `impostazioni` | chiave `recesso`: informazioni e modulo, con versione |
+
+| File | Cosa contiene |
+| --- | --- |
+| `docs/VENDITE.md` | confronto con le norme, scelte da validare, domande per legale e commercialista |
+| `docs/vendite/condizioni-di-vendita.txt` | bozza delle condizioni di vendita |
+| `packages/core/src/vendite/termini.ts` | `termineRecesso`, `termineRimborso`, `termineFattura`, `iniziaPrimaDelTermine` |
+| `packages/core/src/vendite/fattura.ts` | `Intestazione`, `consumatore`, `calcolaIva`, `serveBollo`, `normaEsenzione` |
+| `packages/core/src/vendite/testi.ts` | `INFORMAZIONI_RECESSO`, `compilaTesto`, `mancanzeVendita` |
+| `packages/core/src/vendite/recesso.ts` | `puoRecedere`, `recediOrdine`, `respingiRecesso` |
+| `packages/core/src/vendite/ordini.ts` | `registraDocumento`, `DA_FARE_ORDINI` |
+| `packages/core/test/recesso.test.ts` | termini, IVA, recesso, rimborsi, documenti |
+| `apps/web/app/ordini/[ordineId]/recesso/` | funzione online di recesso |
+| `apps/web/app/(allievo)/iscrizione/[edizioneId]/DatiAcquisto.tsx` | dati per la fattura e recesso prima dell'ordine |
+
+### Email (`0011_posta.sql`)
+
+L'app mette i messaggi in coda, il worker li spedisce ogni minuto. I link monouso
+nascono alla spedizione e non restano nel database.
+
+| Tabella | Novità |
+| --- | --- |
+| `utenti` | `email_verificata_il` (si azzera se l'indirizzo cambia), `email_notifiche` |
+| `inviti` | `scopo` (`password` o `email`) ed `email` a cui il link è stato spedito |
+| `posta_in_uscita` | tipi `invito`, `conferma_email`, `notifica`, `sollecito`; stati `da_inviare`, `inviata`, `scartata` |
+
+| File | Cosa contiene |
+| --- | --- |
+| `packages/core/src/posta/coda.ts` | `leggiConfigPosta`, `postaAttiva`, `indirizzoDimostrativo`, `accodaPosta`, `accodaNotifiche`, `riepilogoPosta` |
+| `packages/core/src/posta/messaggi.ts` | `componiMessaggio`: testi, solo testo semplice |
+| `packages/core/src/posta/solleciti.ts` | `sollecitaAllievo`: al massimo uno ogni 72 ore |
+| `packages/core/src/identita/utenti.ts` | `mandaInvito`, `mandaConfermaEmail`, `confermaEmail`, `chiediNuovaPassword`. Un link vale solo per l'indirizzo a cui è partito |
+| `apps/worker/src/jobs/invia-posta.ts` | spedizione, nuovi tentativi, scarto dopo 48 ore; `destinatarioRifiutato` distingue un indirizzo inesistente da un server configurato male |
+| `apps/web/lib/richiesta.ts` | `indirizzoClient`: da dove arriva la richiesta, per i limiti ai tentativi; `indirizzoPubblico`: indirizzo di una pagina da dare ad altri servizi |
+| `apps/web/app/password-dimenticata/`, `app/conferma-email/[token]/` | pagine pubbliche |
+| `apps/web/components/AvvisoEmail.tsx` | invito a confermare l'indirizzo |
+| `apps/worker/src/verifica-mittente.ts` | `verificaMittente`: SPF, DKIM e DMARC del dominio del mittente |
+| `apps/worker/src/prova-posta.ts` | comando `npm run prova-posta -w @aula/worker -- [--dkim=<selettore>] [indirizzo]`: controlla servizio e DNS, spedisce una prova |
+| `apps/worker/test/posta.test.ts`, `verifica-mittente.test.ts` | test |
+
+### Origine separata per gli SCORM
+
+Con `AULA_SCORM_URL` il contenuto dei pacchetti gira su un secondo nome host che porta
+alla stessa app, senza sessione: un permesso firmato vale 8 ore e un solo tentativo, e
+decade se l'allievo cambia password, viene sospeso o il corso si chiude.
+Senza la variabile resta tutto sull'indirizzo di Aula.
+
+| File | Cosa contiene |
+| --- | --- |
+| `apps/web/proxy.ts` | il secondo host serve solo `/scorm-esterno/`, Aula mai; rifiuta le modifiche chieste da altri siti |
+| `apps/web/lib/origine-scorm.ts` | `leggiOrigineScorm`, `percorsoAmmesso`, `origineAmmessa` |
+| `apps/web/lib/permessi-firmati.ts` | permessi firmati per anteprime e tentativi (prima in `sessione.ts`) |
+| `apps/web/lib/scorm-tentativo.ts`, `scorm-esterno.ts` | avvio e commit, comuni alle due modalità |
+| `apps/web/app/scorm-esterno/[gettone]/` | `lettore`, `libreria`, `avvio`, `commit`, `file/[...percorso]` |
+| `packages/core/src/scorm/avvio.ts` | `cmiPerAvvio` |
+| `packages/core/src/scorm/lettore-esterno.js` | lettore che gira nel browser sul secondo host. Manda ad Aula `aula:pronto` e `aula:avviato`: senza il primo, dopo 20 secondi la lezione avvisa che il contenuto non si apre |
+| `apps/web/test/origine-scorm.test.ts`, `rotte.test.ts`, `finti/` | test di rotte e azioni, con Next simulato |
+
+### Variabili e dipendenze nuove
+
+| Variabile | Uso |
+| --- | --- |
+| `AULA_VERIFICA_PRESENZA_SECONDI` | accorcia l'intervallo della conferma di presenza negli SCORM, per provarla |
+| `AULA_CARTELLA_BACKUP` | dove scrivere i backup (predefinita `.aula/backup`) |
+| `AULA_POSTA_MITTENTE` | mittente delle email: serve ad app web e worker, con `AULA_URL` |
+| `AULA_SMTP_URL` | server di posta: solo per il worker |
+| `AULA_SCORM_URL` | indirizzo separato per il contenuto dei pacchetti SCORM |
+| `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `AWS_*` | copia fuori sede dei backup: solo per il worker |
+| `AULA_DOMINIO`, `AULA_SCORM_DOMINIO`, `POSTGRES_PASSWORD`, `AULA_MEMORIA_WEB`, `AULA_MEMORIA_WORKER` | solo per `docker-compose.produzione.yml` |
+| `AULA_PROXY_FIDATI` | quanti proxy ci sono davanti ad Aula (predefinito 1): serve a riconoscere da dove arrivano i tentativi di accesso |
+
+| Pacchetto | Dove | Perché |
+| --- | --- | --- |
+| `pdfkit` 0.21.0 (tipi: `@types/pdfkit` 0.17.7) | `apps/web` | PDF creati dal server |
+| `nodemailer` 11.4.1 | `apps/worker` | spedizione SMTP |

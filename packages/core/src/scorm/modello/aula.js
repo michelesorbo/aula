@@ -173,7 +173,7 @@
   }
 
   function esito(nodo, giusta, righe) {
-    nodo.appendChild(el("p", { "class": giusta ? "esito ok" : "esito ko", role: "status", testo: righe.filter(Boolean).join(" ") }));
+    nodo.appendChild(el("p", { "class": giusta ? "esito ok" : "esito ko", testo: righe.filter(Boolean).join(" ") }));
   }
 
   function autoverifica(b) {
@@ -181,12 +181,13 @@
     var opzioni = b.opzioni.map(function (o, i) { if (o.corretta) corrette.push(String(i)); return { id: String(i), testo: o.testo }; });
     var d = domanda({ tipo: corrette.length > 1 ? "scelta_multipla" : "scelta_singola", testo: b.testo, dati: { opzioni: opzioni, corrette: corrette } }, 0);
     var pulsante = el("button", { type: "button", "class": "secondario", testo: "Controlla" });
-    var nodo = el("section", { "class": "autoverifica" }, [d.nodo, pulsante]);
+    // La zona degli annunci esiste da prima: uno screen reader legge ciò che ci compare dentro.
+    var risultato = el("div", { role: "status" });
+    var nodo = el("section", { "class": "autoverifica" }, [d.nodo, pulsante, risultato]);
     pulsante.addEventListener("click", function () {
-      var vecchio = nodo.querySelector(".esito");
-      if (vecchio) vecchio.remove();
+      risultato.textContent = "";
       var ok = d.quota() === 1;
-      esito(nodo, ok, [ok ? "Esatto." : "Non ancora: riprova.", ok ? b.spiegazione : ""]);
+      esito(risultato, ok, [ok ? "Esatto." : "Non ancora: riprova.", ok ? b.spiegazione : ""]);
     });
     return nodo;
   }

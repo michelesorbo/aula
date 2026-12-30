@@ -7,6 +7,7 @@ import { salvaDisegno } from "@/app/attestati/azioni";
 import CaricaFile from "@/components/CaricaFile";
 import { ContenutoElemento, Foglio, posizione } from "@/components/FoglioAttestato";
 import Icona from "@/components/Icona";
+import { useFuocoPerso } from "@/components/useFuoco";
 import {
   ALLINEAMENTI, BORDI, CAMPI_ATTESTATO, CARATTERI, chiaveCampo, contenutiMancanti, nuovoId, segnaposto, valoriEsempio,
   type Allineamento, type Bordo, type CampoLayout, type Carattere, type Disegno, type Elemento, type TipoElemento,
@@ -195,6 +196,8 @@ export default function EditorLayout({ layoutId, corsoId, nomeIniziale, iniziale
     return () => window.removeEventListener("beforeunload", avvisa);
   }, [daSalvare]);
 
+  // Eliminando un elemento il fuoco passa ai pulsanti sopra il foglio.
+  const foglio = useFuocoPerso<HTMLDivElement>(disegno.elementi.length);
   const stato = inCorso ? "Salvo…" : daSalvare ? "Ci sono modifiche da salvare." : (esito?.ok ?? "Tutto salvato.");
 
   return (
@@ -206,7 +209,7 @@ export default function EditorLayout({ layoutId, corsoId, nomeIniziale, iniziale
         </p>
       )}
       <div className="editor">
-        <div className="pila">
+        <div className="pila" ref={foglio}>
           <div className="barra-layout">
             <button type="button" className="secondario piccolo" onClick={() => aggiungi("testo")}>
               <Icona nome="testo" /> Testo
@@ -240,8 +243,11 @@ export default function EditorLayout({ layoutId, corsoId, nomeIniziale, iniziale
                 onPointerCancel={finisci}
                 onKeyDown={(k) => tasti(k, e)}
               >
-                <ContenutoElemento elemento={e} valori={valori} />
-                {e.tipo === "immagine" && !e.fileId && "Logo"}
+                {/* I dati inventati si vedono e basta: il nome dell'elemento è quello scritto sopra e nell'elenco a lato. */}
+                <span aria-hidden="true" style={{ display: "contents" }}>
+                  <ContenutoElemento elemento={e} valori={valori} />
+                  {e.tipo === "immagine" && !e.fileId && "Logo"}
+                </span>
                 {e.id === selezionato && <span className="maniglia" onPointerDown={(p) => inizia(p, e, true)} onPointerMove={trascina} onPointerUp={finisci} onPointerCancel={finisci} />}
               </div>
             ))}
@@ -303,7 +309,7 @@ export default function EditorLayout({ layoutId, corsoId, nomeIniziale, iniziale
         <div className="stato" aria-live="polite">
           {esito?.errore && !inCorso ? <span className="errore">{esito.errore}</span> : stato}
         </div>
-        <button type="button" disabled={inCorso || !daSalvare} onClick={salva}>
+        <button type="button" aria-disabled={inCorso || !daSalvare} onClick={() => !inCorso && daSalvare && salva()}>
           Salva
         </button>
       </div>

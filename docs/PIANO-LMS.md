@@ -35,12 +35,12 @@ Cosa mancava per essere un LMS:
 | --- | --- | --- | --- |
 | ASR-01 | L'LMS certifica svolgimento, completamento, durata, progressività e superamento delle verifiche, anche per singola unità didattica | Accordo Stato-Regioni 59/CSR del 17.4.2025, parte IV, 3.3.2 | `progressi_lezioni`, `eventi_fruizione` |
 | ASR-02 | Corsi conformi a SCORM o sistema equivalente | 3.3.2 | editor e generatore SCORM |
-| ASR-03 | Frequenza di almeno il 90% per accedere alla verifica finale | parte I, 3 e) | soglia per corso |
+| ASR-03 | Frequenza di almeno il 90% per accedere alla verifica finale | parte I, 3 e) | soglia per corso e blocco della verifica: obbligatori nei corsi sulla sicurezza, attivabili negli altri |
 | ASR-04 | Test: almeno 30 domande (10 negli aggiornamenti), almeno 3 alternative, soglia 70% | parte IV, 6 | controlli nell'editor dei quiz |
 | ASR-05 | Attestato: soggetto formatore, nome e codice fiscale, corso con riferimento normativo e durata, modalità, firma, data e luogo | parte I, 6 | `attestati` |
-| ASR-06 | Verbale della verifica finale e fascicolo del corso conservato almeno 10 anni | parte I, 5 e 7 | registro dell'edizione, stampabile; manca il verbale |
+| ASR-06 | Verbale della verifica finale e fascicolo del corso conservato almeno 10 anni | parte I, 5 e 7 | registro dell'edizione; verbale in PDF, confrontato con l'Accordo ([CORSI-SICUREZZA.md](CORSI-SICUREZZA.md)) |
 | ASR-07 | Questionario di gradimento anonimo: didattica, organizzazione, utilità | parte IV, 5 | `risposte_gradimento` |
-| ASR-08 | Scheda progettuale disponibile all'allievo, con presa visione | parte IV, 3.3.4 | obiettivi e programma nel corso; manca la presa visione |
+| ASR-08 | Scheda progettuale disponibile all'allievo, con presa visione | parte IV, 3.3.4 | scheda del corso con presa visione: obbligatoria nei corsi sulla sicurezza e-learning o misti, attivabile negli altri |
 | ASR-09 | Niente social login; consenso e divieto di diffusione acquisiti e archiviati | parte IV, 3.2.3 | accesso, `consensi` |
 | PIE-06 | Piattaforma e link di accesso indicati a calendario per ogni lezione in FAD | Piemonte, D.D. 351 del 18.6.2025 | `sessioni_live` |
 | GAR-01 | Vietati biometria, tracciamento di tasti, clic e mouse, indici di rischio. Ammessi autenticazione robusta e tracciabilità proporzionata | Garante privacy, FAQ esami e corsi a distanza | presenza misurata solo con pagina visibile e conferma esplicita |
@@ -71,7 +71,8 @@ di Moodle. "3/3" significa citata da tutte e tre le guide.
 
 ## 3. Scelte tecniche
 
-- **Nessuna dipendenza nuova.** Password con `scrypt` di Node (N=2^17, r=8, p=1,
+- **Poche dipendenze.** Solo `pdfkit` per i PDF e `nodemailer` per le email, aggiunte il
+  29 dicembre 2026. Password con `scrypt` di Node (N=2^17, r=8, p=1,
   minimo OWASP), zip con `node:zlib`, stile in CSS puro.
 - **Autorizzazioni sul server.** Ogni pagina, azione e API passa da
   `apps/web/lib/permessi.ts`. La sessione è ricontrollata sul database: una
@@ -88,7 +89,7 @@ di Moodle. "3/3" significa citata da tutte e tre le guide.
 
 ## 4. Fasi
 
-| Fase | Stato al 15 dicembre 2026 |
+| Fase | Stato al 29 dicembre 2026 |
 | --- | --- |
 | 1. Identità e amministrazione | fatta |
 | 2. Progettazione dei corsi | fatta |
@@ -96,7 +97,7 @@ di Moodle. "3/3" significa citata da tutte e tre le guide.
 | 4. Oggetti SCORM | fatta |
 | 5. Frequenza, attestati, gradimento | fatta; ingresso BigBlueButton provato solo con risposte simulate |
 | 6. Comunicazione, report, ispettore | fatta |
-| 7. Messa in esercizio | **da fare**, serve l'ente |
+| 7. Messa in esercizio | codice pronto; **da fare** configurazione e scelte dell'ente |
 | 8. Estensioni | da fare |
 
 "Fatta" significa scritta, con test sulla logica e provata nel browser con dati
@@ -160,20 +161,50 @@ scrittura gli è possibile.
 Da fare prima di usare Aula con allievi veri. Richiede scelte e risorse
 dell'ente, non solo codice.
 
-1. Hosting con HTTPS, PostgreSQL gestito, backup notturno con prova di
-   ripristino (CAL-07), conservazione di 10 anni del fascicolo.
-2. Servizio email per inviti, solleciti e verifica dell'indirizzo di chi si
-   registra da solo. Oggi i link si copiano a mano e l'indirizzo non è verificato.
-3. Origine separata per i pacchetti SCORM di fornitori non fidati.
-4. Informativa privacy, registro dei trattamenti, nomine dei fornitori.
-5. Validazione delle regole regionali da parte dell'ufficio accreditamento.
-6. Verifica di accessibilità con utenti e tecnologie assistive.
-7. Prova di carico e test di sicurezza indipendente.
-8. Verbale della verifica finale (ASR-06) e presa visione della scheda del corso
-   (ASR-08), se l'ente eroga corsi sulla sicurezza.
-9. Se vendi corsi: condizioni di vendita, recesso, IVA e fatturazione controllati
-   da un legale e dal commercialista. I testi presenti sono esempi. Con Stripe
-   attivo va citato nell'informativa: riceve email, corso e importo dell'ordine.
+1. Hosting con HTTPS e PostgreSQL. Installazione, copia fuori sede e prova di ripristino
+   sono pronte e provate in locale ([INSTALLAZIONE.md](INSTALLAZIONE.md)). Restano
+   dell'ente: server, nome a dominio, archivio per le copie, quanto conservarle (10 anni
+   per il fascicolo) e la prima prova di ripristino sul server vero (CAL-07).
+2. Servizio email. Codice, guida ([INSTALLAZIONE.md](INSTALLAZIONE.md#email)) e comando di
+   controllo `prova-posta` sono pronti e provati con un server SMTP locale. Restano
+   dell'ente: servizio, mittente, record SPF e DKIM, e la prova con una casella vera.
+3. Origine separata per i pacchetti SCORM. Codice, configurazione HTTPS e guida
+   ([INSTALLAZIONE.md](INSTALLAZIONE.md#secondo-dominio-per-i-pacchetti-scorm)) sono pronti
+   e provati in locale con due nomi. Resta dell'ente il secondo dominio, da puntare allo
+   stesso server.
+4. Informativa privacy, registro dei trattamenti, nomine dei fornitori. Le bozze, ricavate
+   dal codice, sono in [privacy/LEGGIMI.md](privacy/LEGGIMI.md). Restano dell'ente: dati e
+   fornitori da completare, controllo del DPO o di un legale, firme. Aula non sa ancora
+   cancellare account e dati scaduti: va risolto prima di pubblicare i tempi di conservazione.
+5. Validazione delle regole regionali da parte dell'ufficio accreditamento. Il fascicolo
+   con le domande e il foglio da firmare è pronto:
+   [VALIDAZIONE-REGIONI.md](VALIDAZIONE-REGIONI.md). Restano le risposte dell'ufficio, poi
+   le modifiche ad Aula. Tre risposte possono cambiare molto: se la DGR 133/2022 vale ancora
+   (D1), su cosa si basa oggi la distanza in Campania (D2), se in Calabria servono il
+   blocco a 8 ore e la pausa automatica (D6).
+6. Verifica di accessibilità con utenti e tecnologie assistive. Il controllo tecnico è fatto e
+   si ripete con `npm run accessibilita`; compiti, scheda e istruzioni per la prova sono in
+   [ACCESSIBILITA.md](ACCESSIBILITA.md). Restano dell'ente: la prova con le persone e gli
+   screen reader veri, il parere legale su Legge 4/2004 e D.Lgs. 82/2022, la dichiarazione.
+   Restano in Aula: tempo aggiuntivo per singolo allievo e PDF strutturati.
+7. Prova di carico e test di sicurezza indipendente. La prova di carico è fatta su un server
+   simulato e si ripete con `npm run prova-carico`; la revisione interna della sicurezza è
+   fatta e i difetti sono corretti. Risultati, limiti noti e incarico pronto da mandare sono
+   in [CARICO-E-SICUREZZA.md](CARICO-E-SICUREZZA.md). Restano dell'ente: la prova di carico
+   sul server vero e il test indipendente, da affidare e superare prima degli allievi veri.
+8. Se l'ente eroga corsi sulla sicurezza: il verbale (ASR-06) è confrontato con il testo
+   dell'Accordo e corretto; la spunta "Corso sulla sicurezza sul lavoro" accende insieme
+   presa visione (ASR-08) e blocco al 90% (ASR-03). Confronto, limiti e istruzioni sono in
+   [CORSI-SICUREZZA.md](CORSI-SICUREZZA.md). Restano dell'ente: quali corsi segnare, i nomi
+   per la scheda progettuale, le firme, l'elenco dei docenti e il controllo di un verbale
+   di prova.
+9. Se vendi corsi: Aula ha la funzione online di recesso, le informazioni prima dell'ordine,
+   il trattamento IVA per edizione, i dati e le scadenze delle fatture. Fuori dalla demo la
+   vendita resta chiusa finché mancano i dati dell'ente o le condizioni sono di esempio.
+   Confronto con le norme, domande per il legale e il commercialista e bozza delle condizioni
+   sono in [VENDITE.md](VENDITE.md). Restano dell'ente: i due controlli, l'IVA di ogni corso,
+   il programma di fatturazione. Con Stripe attivo va citato nell'informativa (la bozza della
+   fase 7.4 lo prevede).
 
 ### Fase 8: Estensioni
 
@@ -191,10 +222,16 @@ installazione, collegamenti a HR e CRM.
 
 | Rischio | Contromisura |
 | --- | --- |
-| Regole regionali non validate | restano "bozza": avvisi, mai giudizi di conformità |
+| Regole regionali non validate | restano "bozza": avvisi, mai giudizi di conformità. Fascicolo pronto per l'ufficio (fase 7.5) |
+| Calabria: l'atto chiede blocco a 8 ore e pausa automatica, Aula avvisa soltanto | niente ore asincrone in Calabria prima delle risposte D1 e D6 |
 | Tempo asincrono sovrastimato | il tempo si ferma a pagina nascosta o senza conferma |
 | Gradimento riconoscibile in classi piccole | risultati visibili solo da 3 risposte in su |
-| SCORM nella stessa origine | solo docenti e amministratori caricano pacchetti; fase 7.3 |
+| SCORM nella stessa origine | si risolve con `AULA_SCORM_URL` (fase 7.3); senza, in esercizio si usano solo pacchetti creati da Aula |
+| Nessun test di sicurezza indipendente | niente allievi veri prima del rapporto e del secondo controllo (fase 7.7) |
+| Backup mai eliminati, copia fuori sede da attivare | archivio e regola di conservazione da scegliere (fase 7.1) |
+| Corsi sulla sicurezza: Aula non controlla se la modalità è ammessa, né l'esito di colloqui e prove pratiche | lo verifica l'ente prima di pubblicare il corso e di emettere gli attestati (fase 7.8) |
+| Vendita: recesso, IVA e condizioni non validati | niente vendite prima delle risposte di legale e commercialista (fase 7.9) |
+| Account, accessi e indirizzi IP mai cancellati | registrazione autonoma chiusa finché non c'è la cancellazione (fase 7.4) |
 
 ## 6. Fonti
 

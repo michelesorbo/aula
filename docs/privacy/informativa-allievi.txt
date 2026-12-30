@@ -1,0 +1,85 @@
+INFORMATIVA SULLA PRIVACY PER CHI SEGUE I CORSI
+Articoli 13 e 14 del Regolamento (UE) 2016/679 (GDPR). Testo del [DA COMPLETARE: data].
+
+IN BREVE
+Usiamo i tuoi dati per farti seguire il corso, dimostrare che lo hai frequentato e rilasciarti l'attestato. Le Regioni possono controllare i registri. Non vendiamo i tuoi dati e non li usiamo per la pubblicità. Puoi chiederci in ogni momento di vederli, correggerli o, quando la legge lo permette, cancellarli.
+
+1. CHI TRATTA I TUOI DATI
+Il titolare del trattamento è [DA COMPLETARE: nome dell'ente, sede, codice fiscale].
+Per scriverci: [DA COMPLETARE: email e telefono].
+Responsabile della protezione dei dati (DPO): [DA COMPLETARE: contatti; se l'ente non lo ha nominato, togliere questa riga].
+
+2. QUALI DATI USIAMO
+- Chi sei: nome, email, codice fiscale e, se servono per l'attestato, data e luogo di nascita; il telefono, se ce lo dai.
+- Il tuo account: la password, che conserviamo solo in forma cifrata e non possiamo leggere, l'ultimo accesso, i documenti che hai confermato di aver letto.
+- La frequenza: quando apri una lezione, per quanto tempo la segui, le conferme di presenza, gli ingressi e le uscite dalle lezioni in diretta, le presenze in aula.
+- Il lavoro svolto: risposte e punteggi di esercizi e verifiche, compiti consegnati e file allegati, voti e commenti del docente, attestati.
+- Quello che scrivi: messaggi nelle discussioni del corso e nelle richieste di assistenza.
+- La sicurezza: indirizzo IP, email, data ed esito di ogni accesso, registrazione o richiesta di una nuova password; un registro delle operazioni fatte su Aula.
+- [SE L'ENTE VENDE CORSI] Gli acquisti: corso, importo, intestazione della fattura con codice fiscale o partita IVA e indirizzo, riferimento del pagamento, eventuale recesso e rimborso. Non vediamo e non conserviamo i numeri delle carte.
+
+Non ti chiediamo dati sulla salute. Se per giustificare un'assenza devi mandarci un certificato, non scriverlo nelle discussioni o nell'assistenza: usa [DA COMPLETARE: canale dell'ente].
+
+3. COME MISURIAMO LA FREQUENZA
+Nelle lezioni online il tempo conta solo mentre la pagina è visibile. In alcuni corsi una finestra ti chiede ogni tanto di confermare che ci sei: se non rispondi, il tempo si ferma.
+Non usiamo riconoscimento facciale né altri dati biometrici. Non registriamo i tasti che premi, i movimenti del mouse o quello che fai fuori da Aula. Non registriamo le lezioni in diretta. [DA CONFERMARE: vero per le stanze BigBlueButton create da Aula; da verificare se si usano altre piattaforme.]
+
+4. PERCHÉ LI USIAMO E CON QUALE BASE GIURIDICA
+[DA CONFERMARE con il DPO o un legale: la base cambia se il corso è riconosciuto, finanziato, autofinanziato o pagato dal datore di lavoro.]
+- Darti l'account, il corso, l'assistenza e le comunicazioni che lo riguardano: per eseguire il contratto o la tua richiesta di iscrizione (art. 6, par. 1, lett. b).
+- Registrare la frequenza, tenere il registro, fare le verifiche, rilasciare e conservare gli attestati, rispondere ai controlli: per obblighi di legge o per un compito di interesse pubblico (art. 6, par. 1, lett. c ed e).
+- [SE L'ENTE VENDE CORSI] Gestire ordini, pagamenti, fatture, recessi e rimborsi: per eseguire il contratto e per obblighi fiscali (art. 6, par. 1, lett. b e c).
+- Proteggere gli account e la piattaforma, fare i backup, difenderci in caso di contestazioni: per il nostro legittimo interesse alla sicurezza e alla tutela dei diritti (art. 6, par. 1, lett. f).
+- [SE È ATTIVO IL TUTOR AI] Farti usare il tutor AI, che è facoltativo: [DA CONFERMARE: legittimo interesse a offrire un aiuto allo studio, oppure consenso].
+- Migliorare i corsi con il questionario di gradimento: le risposte sono anonime. Sappiamo solo chi ha compilato il questionario, non cosa ha risposto.
+
+5. SEI OBBLIGATO A DARCI I DATI?
+Nome ed email servono per l'account, il codice fiscale per l'attestato: senza, non possiamo iscriverti o rilasciarlo. Senza i dati di frequenza il corso non può essere riconosciuto. Telefono, tutor AI e questionario sono facoltativi.
+
+6. PASSAGGI AUTOMATICI
+Aula corregge da sola le domande a risposta chiusa e calcola le ore di frequenza. In alcuni corsi la verifica finale si apre, e l'attestato si può rilasciare, solo se hai raggiunto le ore minime. Se pensi che ci sia un errore, scrivi al docente o alla segreteria: una persona controllerà il tuo caso. Non facciamo profili su di te.
+
+7. CHI PUÒ VEDERE I TUOI DATI
+- I docenti dei tuoi corsi e il personale autorizzato dell'ente.
+- I tuoi compagni di corso: il tuo nome e quello che scrivi nelle discussioni o durante le dirette.
+- Le Regioni e gli altri enti che controllano o finanziano i corsi: registri, prove e attestati, anche con un accesso in sola lettura ad Aula.
+- [SE IL CORSO È PAGATO DAL DATORE DI LAVORO] Il tuo datore di lavoro: [DA COMPLETARE: quali dati, per esempio ore frequentate ed esito].
+- Chi ha il codice stampato sull'attestato: nella pagina pubblica di verifica vede nome, ultimi quattro caratteri del codice fiscale, corso, ore, ente e data.
+- I fornitori che lavorano per noi, con un contratto che li obbliga a proteggere i dati: server [DA COMPLETARE: nome], copie di sicurezza cifrate [DA COMPLETARE: nome], email [DA COMPLETARE: nome], videolezioni [DA COMPLETARE: nome], assistenza tecnica [DA COMPLETARE: nome].
+- [SE È ATTIVO IL TUTOR AI] Anthropic, che fornisce il modello di intelligenza artificiale.
+- [SE È ATTIVO IL PAGAMENTO CON CARTA] Stripe, che gestisce il pagamento, in parte per nostro conto e in parte come titolare autonomo (per esempio contro le frodi): riceve email, corso, importo e numero dell'ordine, oltre ai dati della carta che scrivi tu sulla sua pagina. La sua informativa è su stripe.com/privacy.
+- [SE LE LEZIONI USANO VIDEO DI YOUTUBE O VIMEO] Quando apri una lezione con un video di YouTube o Vimeo, il tuo browser si collega a loro, che ricevono il tuo indirizzo IP e trattano i dati secondo le loro informative.
+
+8. [SE È ATTIVO IL TUTOR AI] IL TUTOR AI
+Il tutor AI è un programma, non una persona, e può sbagliare: per assenze, certificati e valutazioni rivolgiti al docente o alla segreteria. Non dà voti e non decide nulla su di te.
+Quando gli scrivi, mandiamo ad Anthropic la tua domanda, il tuo nome e il titolo del corso. Se servono per rispondere, mandiamo anche il tuo codice allievo, gli altri tuoi corsi, l'ultimo accesso, i minuti e gli orari di frequenza, quanti test e contenuti hai completato. Aula non conserva la conversazione. Anthropic cancella di norma domande e risposte entro 30 giorni, salvo obblighi di legge o violazioni delle sue regole d'uso, e per contratto non le usa per addestrare i suoi modelli.
+Non scrivere al tutor dati sulla salute o altre informazioni delicate, tue o di altri.
+Se hai meno di 14 anni puoi usarlo solo con il consenso dei tuoi genitori. [DA CONFERMARE: se l'ente non ha allievi sotto i 14 anni, togliere questa frase.]
+
+9. DATI FUORI DALL'UNIONE EUROPEA
+Aula e le copie di sicurezza si trovano [DA COMPLETARE: Paese; indicare solo dopo aver letto i contratti].
+[SE SONO ATTIVI IL TUTOR AI O IL PAGAMENTO CON CARTA] Anthropic e Stripe possono trattare i dati anche fuori dall'Unione europea, per esempio negli Stati Uniti, con le garanzie previste dal GDPR: le clausole contrattuali tipo della Commissione europea [DA CONFERMARE] e, dove si applica, il Data Privacy Framework. Puoi chiedercene una copia.
+
+10. PER QUANTO TEMPO LI CONSERVIAMO
+[DA CONFERMARE prima di pubblicare: i tempi sono proposte. Vedi LEGGIMI.md, "Tempi di conservazione".]
+- Registri di frequenza, verifiche, compiti valutati, attestati e registro delle operazioni sui corsi: 10 anni dalla fine del corso.
+- Ordini e dati per le fatture: 10 anni.
+- Account senza corsi: fino a 12 mesi dall'ultimo accesso, o finché ci chiedi di cancellarlo.
+- Discussioni e richieste di assistenza: 12 mesi dalla fine del corso.
+- Accessi e indirizzi IP: 6 mesi.
+- Storico delle email spedite: 90 giorni.
+- Copie di sicurezza: [DA COMPLETARE]. Un dato cancellato resta nelle copie fino alla loro scadenza.
+
+11. COOKIE
+Aula usa un solo cookie, necessario per riconoscerti dopo l'accesso: dura 8 ore e si cancella quando esci. Non usiamo cookie di pubblicità o statistica, quindi non ti chiediamo il consenso. [DA CONFERMARE se le lezioni usano video di YouTube o Vimeo o pacchetti SCORM di altri, che possono salvare dati nel browser.]
+
+12. I TUOI DIRITTI
+Puoi chiederci di vedere i tuoi dati e averne una copia, correggerli, cancellarli, limitarne l'uso o riceverli in un formato riutilizzabile. Puoi opporti ai trattamenti basati sul legittimo interesse o su un compito di interesse pubblico e, se ci hai dato un consenso, ritirarlo.
+Non possiamo cancellare ciò che la legge ci obbliga a conservare, come i registri di frequenza.
+Scrivi a [DA COMPLETARE: email]: rispondiamo entro un mese. Se pensi che non rispettiamo le regole puoi fare reclamo al Garante per la protezione dei dati personali (www.garanteprivacy.it) o rivolgerti al giudice.
+
+13. DA DOVE ARRIVANO I DATI
+Da te, da quello che fai su Aula e, se non ti sei iscritto da solo, da chi ti ha iscritto: [DA COMPLETARE: per esempio datore di lavoro, ente che finanzia il corso, centro per l'impiego].
+
+14. SE QUESTO TESTO CAMBIA
+Se lo modifichiamo, al primo accesso Aula ti mostra la nuova versione e ti chiede di confermare che l'hai letta.

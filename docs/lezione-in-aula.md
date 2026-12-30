@@ -216,19 +216,37 @@ npm run accoda -w @aula/worker -- --subito sollecita-inattivi '{"giorni":7}'
 ```
 
 Job pianificati (ora italiana): `chiudi-sessione-live` ogni 15 minuti,
-`genera-report-frequenza` alle 1:30, `sollecita-inattivi` alle 9 dei giorni
-feriali. I solleciti vengono registrati in `audit_log`, non inviati.
+`genera-report-frequenza` alle 1:30, `backup-notturno` alle 3:30,
+`sollecita-inattivi` alle 9 dei giorni feriali, `invia-posta` ogni minuto.
+`sollecita-inattivi` registra gli allievi fermi in `audit_log` e non scrive a nessuno: il
+promemoria lo manda una persona, dal pannello.
+
+### Backup notturno (CAL-07)
+
+```bash
+npm run accoda -w @aula/worker -- --subito backup-notturno
+```
+
+Scrive `aula-<data e ora UTC>.json.gz` in `.aula/backup/` e stampa l'esito. Senza
+`DATABASE_URL` salva il database demo in memoria. Da far notare:
+
+- **niente pg_dump**: sulle macchine dell'aula di solito manca. Il job esporta ogni
+  tabella dello schema `public` in un'unica transazione di sola lettura;
+- **destinazioni consentite**: la cartella viene solo dalla configurazione, mai dai dati
+  del job. Nel repository è ammessa solo sotto `.aula/`, e mai dove l'app serve file;
+- il file contiene dati personali: permessi `0600`, cartella `0700`.
 
 ## Limiti noti, da dire in aula
 
 - Gli utenti demo entrano senza password. Con `NODE_ENV=production` quel riquadro
   sparisce e si entra solo con email e password. CAL-07 chiede anche la verifica
   dell'identità, che resta a carico dell'ente.
-- Il contenuto SCORM gira nella stessa origine della piattaforma: per pacchetti
-  non fidati serve un'origine separata.
+- Senza `AULA_SCORM_URL` il contenuto SCORM gira nella stessa origine della
+  piattaforma, come in aula: per pacchetti non fidati va impostata.
+- Il backup non è un dump completo (restano fuori la coda `pgboss`, ruoli e permessi),
+  resta sulla stessa macchina e non viene mai eliminato.
 - Regole regionali e requisiti sono una bozza da validare
-  (REQUISITI-NORMATIVI.md). Non implementati: conferma di presenza dentro gli
-  SCORM (CAL-03; c'è nelle lezioni di Aula), backup notturno, report PDF generato dal server (oggi: stampa del browser).
+  (REQUISITI-NORMATIVI.md): producono avvisi, non giudizi di conformità.
 - Il tutor usa `claude-opus-5-5` con il fallback lato server attivo: se il
   modello rifiuta per una regola di sicurezza, l'API riprova su un modello di
   riserva. Ogni domanda consuma credito API.

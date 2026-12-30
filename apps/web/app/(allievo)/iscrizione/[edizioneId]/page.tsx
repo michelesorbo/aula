@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import Modulo from "@/components/Modulo";
-import { Campo, Spunta, Titolo, Vuoto } from "@/components/Pagina";
-import { getDb, leggiImpostazioni, leggiOfferta, ordineAperto } from "@/lib/dominio";
-import { data, euro } from "@/lib/formato";
+import { Titolo, Vuoto } from "@/components/Pagina";
+import { calcolaIva, compilaTesto, getDb, iniziaPrimaDelTermine, leggiCorso, leggiImpostazioni, leggiOfferta, ordineAperto } from "@/lib/dominio";
+import { data, euro, MODALITA_CORSO } from "@/lib/formato";
 import { iscrizioneAlCorso } from "@/lib/permessi";
 import { leggiSessione, richiediRuolo } from "@/lib/sessione";
 import { configStripe, metodiPagamento, ritornoSicuro } from "@/lib/vendite";
 import { ordina } from "../../../ordini/azioni";
+import DatiAcquisto from "./DatiAcquisto";
 
 export const metadata: Metadata = { title: "Iscrizione al corso" };
 
@@ -26,16 +27,20 @@ export default async function Iscrizione({ params }: { params: Promise<{ edizion
       </Vuoto>
     );
   }
-  const [iscrizione, aperto, { vendite, condizioniVendita }, [anagrafica]] = await Promise.all([
+  const [iscrizione, aperto, impostazioni, [anagrafica], corso] = await Promise.all([
     iscrizioneAlCorso(sessione.id, offerta.corso_id),
     ordineAperto(sessione.id, offerta.corso_id, db),
     leggiImpostazioni(db),
     db.query<{ codice_fiscale: string | null }>("SELECT codice_fiscale FROM allievi WHERE id = $1", [sessione.id]),
+    leggiCorso(offerta.corso_id, db),
   ]);
+  const { ente, vendite, condizioniVendita, recesso } = impostazioni;
   if (aperto) redirect(`/ordini/${aperto.id}`);
   // Gratis, già iscritto, posti finiti o iscrizioni non ancora aperte: lo spiega la scheda del corso.
   if ((iscrizione && iscrizione.stato !== "conclusa") || offerta.prezzo_centesimi === 0 || offerta.posti_liberi === 0 || !offerta.aperta) redirect(`/catalogo/${offerta.corso_id}`);
-  const metodi = metodiPagamento(vendite);
+  // Senza il trattamento IVA il prezzo non è completo: la segreteria lo vede nelle impostazioni dell'edizione.
+  const metodi = offerta.iva === "da_decidere" ? [] : metodiPagamento(impostazioni);
+  const iva = offerta.iva === "da_decidere" ? null : calcolaIva(offerta.prezzo_centesimi, offerta.iva);
   const stripe = configStripe();
 
   return (
@@ -47,7 +52,7 @@ export default async function Iscrizione({ params }: { params: Promise<{ edizion
         <Modulo
           azione={ordina}
           invio="Ordina con obbligo di pagare"
-          valori={{ edizioneId: offerta.id, importoVisto: String(offerta.prezzo_centesimi), condizioniViste: String(condizioniVendita.versione) }}
+          valori={{ edizioneId: offerta.id, importoVisto: String(offerta.prezzo_centesimi), condizioniViste: String(condizioniVendita.versione), recessoVisto: String(recesso.versione) }}
         >
           <section className="scheda">
             <h2>{offerta.corso}</h2>
@@ -56,9 +61,21 @@ export default async function Iscrizione({ params }: { params: Promise<{ edizion
               <dd>
                 {offerta.stato === "attiva" ? "Subito" : `Dal ${data(offerta.data_inizio)}`}, fino al {data(offerta.data_fine)}
               </dd>
+              <dt>Cosa comprende</dt>
+              <dd>
+                {corso!.ore_totali} ore, {MODALITA_CORSO[corso!.modalita]!.toLowerCase()} (<Link href={`/catalogo/${offerta.corso_id}`}>programma</Link>)
+              </dd>
+              <dt>Vende</dt>
+              <dd>
+                {ente.nome}
+                <small style={{ display: "block" }}>{[ente.sede, ente.codiceFiscale && `CF/P. IVA ${ente.codiceFiscale}`, ente.telefono && `tel. ${ente.telefono}`, ente.email].filter(Boolean).join(" · ")}</small>
+              </dd>
               <dt>Totale</dt>
               <dd>
                 <strong className="prezzo">{euro(offerta.prezzo_centesimi)}</strong>
+                <small style={{ display: "block" }}>
+                  {iva!.regime === "ordinaria" ? `IVA ${iva!.aliquota}% compresa: ${euro(iva!.imposta_centesimi)}` : "Esente IVA. Nessun altro costo."}
+                </small>
               </dd>
             </dl>
             {vendite.notaPrezzi && <p className="nota">{vendite.notaPrezzi}</p>}
@@ -86,29 +103,13 @@ export default async function Iscrizione({ params }: { params: Promise<{ edizion
             </fieldset>
           </section>
 
-          <section className="scheda">
-            <h2>Dati per la fattura</h2>
-            <div className="campi">
-              <Campo nome="Intestatario" aiuto="Tu o la tua azienda.">
-                <input name="intestatario" defaultValue={sessione.nome} autoComplete="billing name" maxLength={200} required />
-              </Campo>
-              <Campo nome="Codice fiscale o partita IVA">
-                <input name="codiceFiscale" defaultValue={anagrafica?.codice_fiscale ?? ""} autoComplete="off" maxLength={20} required />
-              </Campo>
-              <Campo nome="Indirizzo" aiuto="Via, numero, CAP e città.">
-                <input name="indirizzo" autoComplete="billing street-address" maxLength={300} required />
-              </Campo>
-              <Campo nome="PEC o codice destinatario" aiuto="Facoltativo: serve alle aziende.">
-                <input name="recapito" autoComplete="off" maxLength={200} />
-              </Campo>
-            </div>
-          </section>
-
-          <details className="apribile">
-            <summary>Condizioni di vendita</summary>
-            <p style={{ whiteSpace: "pre-wrap" }}>{condizioniVendita.testo}</p>
-          </details>
-          <Spunta nome="accetto" testo="Ho letto e accetto le condizioni di vendita" />
+          <DatiAcquisto
+            nome={sessione.nome}
+            codiceFiscale={anagrafica?.codice_fiscale ?? ""}
+            condizioni={condizioniVendita.testo}
+            recesso={compilaTesto(recesso.testo, ente)}
+            iniziaSubito={iniziaPrimaDelTermine(offerta, new Date())}
+          />
         </Modulo>
       )}
     </>

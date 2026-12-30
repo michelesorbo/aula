@@ -2,13 +2,17 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Calendario from "@/components/Calendario";
 import { Progresso, Vuoto } from "@/components/Pagina";
+import Tabella from "@/components/Tabella";
 import { leggiClasse } from "@/lib/classe";
 import { dataOra, minuti } from "@/lib/formato";
 import { sessioniInCalendario } from "@/lib/letture";
 import { richiediEdizione } from "@/lib/permessi";
 import Intestazione from "./Intestazione";
 
-export const metadata: Metadata = { title: "Classe" };
+export async function generateMetadata({ params }: { params: Promise<{ edizioneId: string }> }): Promise<Metadata> {
+  const { edizione } = await richiediEdizione((await params).edizioneId);
+  return { title: `Classe · ${edizione.corso} ${edizione.id}` };
+}
 
 export default async function Classe({ params }: { params: Promise<{ edizioneId: string }> }) {
   const { sessione, edizione, gestisce } = await richiediEdizione((await params).edizioneId);
@@ -34,45 +38,44 @@ export default async function Classe({ params }: { params: Promise<{ edizioneId:
           {sessione.ruolo === "amministratore" ? <Link href={`/edizioni/${edizione.id}/impostazioni`}>Iscrivi gli allievi</Link> : "Alle iscrizioni pensa la segreteria."}
         </Vuoto>
       ) : (
-        <div className="tabella">
-          <table>
-            <thead>
-              <tr>
-                <th>Allievo</th>
-                <th>Attività online</th>
-                <th className="numero">Frequenza</th>
-                <th>Ultimo accesso</th>
+        <Tabella nome="Allievi della classe">
+          <thead>
+            <tr>
+              <th>Allievo</th>
+              <th>Attività online</th>
+              <th className="numero">Frequenza</th>
+              <th>Ultimo accesso</th>
+            </tr>
+          </thead>
+          <tbody>
+            {classe.map((a) => (
+              <tr key={a.id}>
+                <th scope="row">
+                  <Link href={`/edizioni/${edizione.id}/allievi/${a.id}`}>{a.nome}</Link> <span className="nota">{a.id}</span>
+                  {a.chiusaIl && <span className="etichetta neutra">Recesso</span>}
+                </th>
+                <td style={{ minWidth: "10rem" }}>
+                  {a.percorso.totale === 0 ? (
+                    <span className="nota">nessuna prevista</span>
+                  ) : (
+                    <>
+                      <Progresso valore={a.percorso.percentuale} nome={`Avanzamento di ${a.nome}`} />
+                      <span className="nota">
+                        {a.percorso.completate} di {a.percorso.totale}
+                      </span>
+                    </>
+                  )}
+                </td>
+                <td className="numero">
+                  {minuti(a.totali.totale)}
+                  <br />
+                  <span className="nota">{a.frequenza}% delle ore</span>
+                </td>
+                <td>{a.ultimoAccesso ? dataOra(a.ultimoAccesso) : "mai"}</td>
               </tr>
-            </thead>
-            <tbody>
-              {classe.map((a) => (
-                <tr key={a.id}>
-                  <th scope="row">
-                    <Link href={`/edizioni/${edizione.id}/allievi/${a.id}`}>{a.nome}</Link> <span className="nota">{a.id}</span>
-                  </th>
-                  <td style={{ minWidth: "10rem" }}>
-                    {a.percorso.totale === 0 ? (
-                      <span className="nota">nessuna prevista</span>
-                    ) : (
-                      <>
-                        <Progresso valore={a.percorso.percentuale} nome={`Avanzamento di ${a.nome}`} />
-                        <span className="nota">
-                          {a.percorso.completate} di {a.percorso.totale}
-                        </span>
-                      </>
-                    )}
-                  </td>
-                  <td className="numero">
-                    {minuti(a.totali.totale)}
-                    <br />
-                    <span className="nota">{a.frequenza}% delle ore</span>
-                  </td>
-                  <td>{a.ultimoAccesso ? dataOra(a.ultimoAccesso) : "mai"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </Tabella>
       )}
     </>
   );

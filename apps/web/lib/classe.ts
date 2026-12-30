@@ -1,10 +1,12 @@
 // Situazione della classe: una riga per iscritto. La usano la pagina
 // dell'edizione, il registro e le esportazioni.
-import { generaReportFrequenza, getDb, percorsoAllievo, totaliReport, type Percorso, type RigaReportFrequenza } from "@/lib/dominio";
+import { generaReportFrequenza, getDb, percentualeFrequenza, percorsoAllievo, totaliReport, type Percorso, type RigaReportFrequenza } from "@/lib/dominio";
 import type { Edizione } from "@/lib/permessi";
 
 export type AllievoClasse = {
   id: string; nome: string; email: string; codiceFiscale: string | null; ultimoAccesso: Date | null;
+  /** Accesso chiuso dopo un recesso: resta nel registro per quello che ha frequentato. */
+  chiusaIl: Date | null;
   percorso: Percorso; report: RigaReportFrequenza[]; totali: ReturnType<typeof totaliReport>;
   /** Frequenza sulle ore totali del corso, in percentuale. */
   frequenza: number;
@@ -12,8 +14,8 @@ export type AllievoClasse = {
 
 export async function leggiClasse(edizione: Edizione, allievoId: string | null = null): Promise<AllievoClasse[]> {
   const db = await getDb();
-  const iscritti = await db.query<{ id: string; nome: string; email: string; codice_fiscale: string | null; ultimo_accesso: Date | null }>(
-    `SELECT a.id, a.nome, u.email, a.codice_fiscale,
+  const iscritti = await db.query<{ id: string; nome: string; email: string; codice_fiscale: string | null; chiusa_il: Date | null; ultimo_accesso: Date | null }>(
+    `SELECT a.id, a.nome, u.email, a.codice_fiscale, i.chiusa_il,
             -- Ultima volta in Aula, contando anche le lezioni seguite in questa edizione.
             GREATEST(u.ultimo_accesso,
               (SELECT max(f.avvenuto_il) FROM eventi_fruizione f WHERE f.edizione_id = i.edizione_id AND f.allievo_id = a.id),
@@ -28,8 +30,8 @@ export async function leggiClasse(edizione: Edizione, allievoId: string | null =
       const [percorso, report] = await Promise.all([percorsoAllievo(edizione.corso_id, edizione.id, a.id, db), generaReportFrequenza(edizione.id, a.id, db)]);
       const totali = totaliReport(report);
       return {
-        id: a.id, nome: a.nome, email: a.email, codiceFiscale: a.codice_fiscale, ultimoAccesso: a.ultimo_accesso,
-        percorso, report, totali, frequenza: Math.floor((totali.totale / (edizione.ore_totali * 60)) * 100),
+        id: a.id, nome: a.nome, email: a.email, codiceFiscale: a.codice_fiscale, ultimoAccesso: a.ultimo_accesso, chiusaIl: a.chiusa_il,
+        percorso, report, totali, frequenza: percentualeFrequenza(totali.totale, edizione.ore_totali),
       };
     }),
   );

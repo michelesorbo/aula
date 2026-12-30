@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Modulo from "@/components/Modulo";
-import { Campo, Titolo } from "@/components/Pagina";
+import { Campo, Spunta, Titolo } from "@/components/Pagina";
+import { postaAttiva } from "@/lib/dominio";
 import { edizioniVisibili } from "@/lib/permessi";
 import { richiediRuolo } from "@/lib/sessione";
 import { importa } from "../azioni";
@@ -31,6 +32,7 @@ export default async function Importa() {
                 ))}
               </select>
             </Campo>
+            {postaAttiva() && <Spunta nome="invita" testo="Manda ai nuovi allievi l'email per il primo accesso" aiuto="Chi ha già un account non la riceve." />}
           </Modulo>
         </div>
         <div className="scheda">

@@ -5,6 +5,8 @@
 export type Regione = "Calabria" | "Campania" | "Piemonte";
 
 export type QuotaFad = {
+  /** ID del requisito in REQUISITI-NORMATIVI.md. */
+  requisito: string;
   /** Quota massima di ore in FAD sul totale indicato, in percentuale. */
   massimaPercentuale: number;
   su: "ore di teoria" | "ore totali";
@@ -20,8 +22,13 @@ export type RegoleRegione = {
   oreMassimeGiornaliere: number | null;
   /** Pausa obbligatoria (CAL-03): `minuti` ogni `ogniMinuti` di collegamento. */
   pausa: { minuti: number; ogniMinuti: number } | null;
-  /** Pop-up periodico di verifica della presenza (CAL-03). */
-  verificaPresenzaPopup: boolean;
+  /**
+   * Richiesta periodica di conferma della presenza nella fruizione asincrona
+   * (CAL-03): compare `ogniMinuti` dopo l'avvio o l'ultima conferma. Il tempo tra
+   * la comparsa e il clic non si conta. Negli SCORM, senza clic entro
+   * `rispostaEntroMinuti` si registra la mancata risposta. `null`: non prevista.
+   */
+  verificaPresenzaPopup: { ogniMinuti: number; rispostaEntroMinuti: number } | null;
   /** Ritardo oltre il quale l'ingresso vale come assenza (CAM-05). */
   ritardoMassimoMinuti: number | null;
   /** Uscita anticipata oltre la quale si registra l'assenza (CAM-05). */

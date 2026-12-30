@@ -18,7 +18,7 @@ boss.on("error", (errore) => console.error("[worker] pg-boss:", errore));
 await boss.start();
 
 for (const [nome, job] of Object.entries(JOB) as Array<[NomeJob, (typeof JOB)[NomeJob]]>) {
-  await boss.createQueue(nome, { retryLimit: job.tentativi, retryBackoff: true, expireInSeconds: 900 });
+  await boss.createQueue(nome, { retryLimit: job.tentativi, retryBackoff: true, expireInSeconds: "scadenza" in job ? job.scadenza : 900 });
   await boss.work<Record<string, unknown>>(nome, async (lavori) => {
     for (const lavoro of lavori) {
       console.error(`[worker] ${nome} ${lavoro.id}`);

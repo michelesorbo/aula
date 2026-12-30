@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <title>Gestire le obiezioni</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 1.5rem auto; padding: 0 1rem; line-height: 1.5; color: #1f2933; }
+    button { font: inherit; padding: .5rem 1rem; border-radius: .4rem; border: 0; background: #1d4ed8; color: #fff; cursor: pointer; }
+    #esito { font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>Gestire le obiezioni</h1>
+  <p>Contenuto dimostrativo di Aula (SCORM 1.2). Leggi la scheda e segnala di averla completata: l'avanzamento viene inviato alla piattaforma.</p>
+  <h2>In breve</h2>
+  <ul>
+    <li>Ascolta l'obiezione fino in fondo, senza interrompere.</li>
+    <li>Riformulala con parole tue per verificare di averla capita.</li>
+    <li>Rispondi sul bisogno che c'è dietro, non sulla frase.</li>
+  </ul>
+  <button type="button" id="completa">Segna come completato</button>
+  <p id="esito" role="status"></p>
+
+  <script>
+    // Ricerca dell'API SCORM 1.2 nelle finestre superiori, come da specifica.
+    function trovaApi(finestra) {
+      for (var i = 0; i < 10 && finestra; i++) {
+        if (finestra.API) return finestra.API;
+        if (finestra.parent === finestra) break;
+        finestra = finestra.parent;
+      }
+      return null;
+    }
+    var api = trovaApi(window.parent) || trovaApi(window.opener);
+    var esito = document.getElementById("esito");
+    if (api) {
+      api.LMSInitialize("");
+      if (api.LMSGetValue("cmi.core.lesson_status") === "not attempted") {
+        api.LMSSetValue("cmi.core.lesson_status", "incomplete");
+        api.LMSCommit("");
+      }
+    } else {
+      esito.textContent = "API SCORM non trovata: il contenuto funziona solo dentro Aula.";
+    }
+    var inizio = Date.now();
+
+    document.getElementById("completa").addEventListener("click", function () {
+      if (!api) return;
+      var secondi = Math.round((Date.now() - inizio) / 1000);
+      var hh = String(Math.floor(secondi / 3600)).padStart(2, "0");
+      var mm = String(Math.floor(secondi / 60) % 60).padStart(2, "0");
+      var ss = String(secondi % 60).padStart(2, "0");
+      api.LMSSetValue("cmi.core.lesson_status", "completed");
+      api.LMSSetValue("cmi.core.session_time", hh + ":" + mm + ":" + ss);
+      api.LMSCommit("");
+      api.LMSFinish("");
+      esito.textContent = "Completato.";
+    });
+  </script>
+</body>
+</html>

@@ -4,13 +4,20 @@ import { notFound } from "next/navigation";
 import Modulo from "@/components/Modulo";
 import { Campo, Stato, Titolo } from "@/components/Pagina";
 import PulsanteStampa from "@/components/PulsanteStampa";
-import { getDb, leggiImpostazioni, leggiOrdine, type Ordine, type Vendite } from "@/lib/dominio";
-import { data, dataOra, euro, ibanLeggibile, METODI_PAGAMENTO, STATI_ORDINE } from "@/lib/formato";
+import {
+  consumatore, getDb, indirizzoCompleto, leggiImpostazioni, leggiOrdine, NOME_FUNZIONE_RECESSO, normaEsenzione, puoRecedere, recessoRegistrabile, recessoValido, serveBollo, termineFattura,
+  termineRecesso, termineRimborso, type EstremiDocumento, type Ordine, type Vendite,
+} from "@/lib/dominio";
+import { data, dataIso, dataOra, euro, ibanLeggibile, METODI_PAGAMENTO, STATI_ORDINE } from "@/lib/formato";
 import { richiediRuolo } from "@/lib/sessione";
 import { configStripe, pagamentoSimulato } from "@/lib/vendite";
-import { annulla, annullaMio, controllaStripe, paga, pagaSimulato, registraIncasso, rimborsa, segnalaBonifico, segnaRestituito } from "../azioni";
+import {
+  annotaDocumento, annulla, annullaMio, controllaStripe, paga, pagaSimulato, registraIncasso, registraRecesso, respingi, rimborsa, segnalaBonifico, segnaRestituito,
+} from "../azioni";
 
-export const metadata: Metadata = { title: "Ordine" };
+export async function generateMetadata({ params }: { params: Promise<{ ordineId: string }> }): Promise<Metadata> {
+  return { title: `Ordine ${(await params).ordineId}` };
+}
 
 function DaPagare({ ordine, vendite, ritorno }: { ordine: Ordine; vendite: Vendite; ritorno: boolean }) {
   const valori = { ordineId: ordine.id };
@@ -66,8 +73,120 @@ function DaPagare({ ordine, vendite, ritorno }: { ordine: Ordine; vendite: Vendi
   );
 }
 
+/** Ricevuta del recesso: contenuto, data e ora di trasmissione (art. 54-bis). La vedono allievo e segreteria. */
+function RicevutaRecesso({ ordine }: { ordine: Ordine }) {
+  const r = ordine.recesso!;
+  return (
+    <section className="scheda">
+      <h2>Ricevuta del recesso</h2>
+      <dl>
+        <dt>Dichiarazione</dt>
+        <dd>
+          {r.nome} recede dal contratto per il corso {ordine.dati.corso}, ordine {ordine.id}
+        </dd>
+        <dt>{r.canale === "online" ? "Trasmessa il" : "Ricevuta il"}</dt>
+        <dd>
+          {r.canale === "online" ? dataOra(ordine.recesso_il!) : data(ordine.recesso_il!)}
+          {r.fuori_termine && " (dopo i 14 giorni)"}
+        </dd>
+        <dt>Email</dt>
+        <dd>{r.email}</dd>
+        {ordine.stato === "pagato" && !r.respinto && (
+          <>
+            <dt>Rimborso</dt>
+            <dd>entro il {data(termineRimborso(ordine.recesso_il!))}</dd>
+          </>
+        )}
+      </dl>
+      {r.respinto && (
+        <p className="messaggio avviso">
+          Non accolto il {data(r.respinto.il)}: {r.respinto.motivo}
+        </p>
+      )}
+    </section>
+  );
+}
+
+const TESTI_DOCUMENTO = {
+  fattura: { titolo: "Fattura", numero: "Numero della fattura", esempio: "Non dovuta: motivo indicato dal commercialista" },
+  nota_credito: { titolo: "Nota di credito", numero: "Numero della nota di credito", esempio: "Non dovuta: motivo indicato dal commercialista" },
+} as const;
+
+function Documento({ ordine, tipo, estremi, aiuto }: { ordine: Ordine; tipo: "fattura" | "nota_credito"; estremi: EstremiDocumento | null; aiuto: string }) {
+  const testi = TESTI_DOCUMENTO[tipo];
+  const modulo = (
+    <Modulo azione={annotaDocumento} invio="Salva" valori={{ ordineId: ordine.id, tipo }}>
+      <div className="campi">
+        <Campo nome={testi.numero}>
+          <input name="numero" defaultValue={estremi && "numero" in estremi ? estremi.numero : ""} maxLength={50} />
+        </Campo>
+        <Campo nome="Data">
+          <input type="date" name="data" defaultValue={estremi && "numero" in estremi ? estremi.data : ""} max={dataIso(new Date())} />
+        </Campo>
+      </div>
+      <Campo nome="Oppure, perché non serve">
+        <input name="esclusa" defaultValue={estremi && "esclusa" in estremi ? estremi.esclusa : ""} placeholder={testi.esempio} maxLength={300} />
+      </Campo>
+    </Modulo>
+  );
+  return estremi ? (
+    <details className="apribile">
+      <summary>
+        {testi.titolo}: {"numero" in estremi ? `n. ${estremi.numero} del ${data(estremi.data)}` : "non serve"}
+      </summary>
+      {modulo}
+    </details>
+  ) : (
+    <section className="scheda">
+      <h2>{testi.titolo} da registrare</h2>
+      <p>{aiuto}</p>
+      {modulo}
+    </section>
+  );
+}
+
+function RecessoDaGestire({ ordine }: { ordine: Ordine }) {
+  const valori = { ordineId: ordine.id };
+  const parziale = ordine.dati.avvioAnticipato === true;
+  return (
+    <section className="scheda">
+      <h2>Rimborsa entro il {data(termineRimborso(ordine.recesso_il!))}</h2>
+      <p>
+        Il corso è già chiuso per l&apos;allievo. {ordine.recesso!.frequentato ? "Aveva iniziato a frequentare: quello che ha fatto resta nel registro." : "Non aveva ancora frequentato: l'iscrizione è annullata."}
+      </p>
+      <p>
+        {parziale
+          ? "Aveva chiesto di iniziare subito: puoi trattenere solo la parte proporzionata a quello che ha già ricevuto. Il calcolo va concordato con il legale."
+          : "Non risulta la richiesta di iniziare prima dei 14 giorni: va restituito il totale."}{" "}
+        Usa lo stesso mezzo con cui ha pagato
+        {ordine.sessione_stripe ? `: su Stripe cerca ${ordine.riferimento}. Se restituisci il totale Aula lo registra da sola, se restituisci una parte registrala qui.` : ". Aula non muove denaro: restituisci prima la somma, poi registrala qui."}
+      </p>
+      <Modulo azione={rimborsa} invio="Registra rimborso" valori={valori} conferma={`Hai già restituito la somma a ${ordine.allievo}?`}>
+        {parziale && (
+          <Campo nome="Somma restituita in euro" aiuto={`Al massimo ${euro(ordine.importo_centesimi)}.`}>
+            <input name="somma" inputMode="decimal" defaultValue={(ordine.importo_centesimi / 100).toFixed(2).replace(".", ",")} required />
+          </Campo>
+        )}
+        <Campo nome="Motivo" aiuto="Lo vede anche l'allievo.">
+          <input name="motivo" defaultValue="Recesso" maxLength={500} required />
+        </Campo>
+      </Modulo>
+      <details className="apribile" style={{ marginTop: "1rem" }}>
+        <summary>Il recesso non spetta, o l&apos;allievo ci ha ripensato</summary>
+        <Modulo azione={respingi} invio="Riapri il corso" stile="secondario" valori={valori} conferma={`Riaprire il corso a ${ordine.allievo}?`}>
+          <p>Respingi un recesso solo dopo averlo valutato con il legale: ad esempio se il corso era già stato completato.</p>
+          <Campo nome="Motivo" aiuto="Lo riceve anche l'allievo.">
+            <input name="motivo" maxLength={500} required />
+          </Campo>
+        </Modulo>
+      </details>
+    </section>
+  );
+}
+
 function Segreteria({ ordine }: { ordine: Ordine }) {
   const valori = { ordineId: ordine.id };
+  const receduto = ordine.stato === "pagato" && recessoValido(ordine);
   const daPagare = ordine.stato === "in_attesa" || ordine.stato === "scaduto";
   return (
     <>
@@ -83,6 +202,23 @@ function Segreteria({ ordine }: { ordine: Ordine }) {
           </p>
           <Modulo azione={segnaRestituito} compatto stile="secondario" invio="Ho già restituito la somma" valori={valori} conferma={`Hai già restituito ${euro(ordine.importo_centesimi)} a ${ordine.allievo}?`} />
         </section>
+      )}
+      {receduto && <RecessoDaGestire ordine={ordine} />}
+      {ordine.pagato_il && (
+        <Documento
+          ordine={ordine}
+          tipo="fattura"
+          estremi={ordine.fattura}
+          aiuto={`Aula non emette fatture: falla con il programma di fatturazione entro il ${data(termineFattura(ordine.pagato_il))} (12 giorni dal pagamento), poi scrivi qui gli estremi.`}
+        />
+      )}
+      {ordine.stato === "rimborsato" && ordine.fattura && "numero" in ordine.fattura && (
+        <Documento
+          ordine={ordine}
+          tipo="nota_credito"
+          estremi={ordine.nota_credito}
+          aiuto={`L'ordine è stato rimborsato (${euro(ordine.rimborso_centesimi ?? ordine.importo_centesimi)}): emetti la nota di credito che richiama la fattura n. ${ordine.fattura.numero} del ${data(ordine.fattura.data)}.`}
+        />
       )}
       {daPagare && ordine.sessione_stripe && (
         <section className="scheda">
@@ -115,7 +251,23 @@ function Segreteria({ ordine }: { ordine: Ordine }) {
           </Modulo>
         </details>
       )}
-      {ordine.stato === "pagato" && (
+      {recessoRegistrabile(ordine) && (
+        <details className="apribile">
+          <summary>Registra un recesso arrivato per email o lettera</summary>
+          <Modulo azione={registraRecesso} invio="Registra recesso" stile="pericolo" valori={valori} conferma={`Registrare il recesso di ${ordine.allievo}? L'accesso al corso si chiude.`}>
+            <p>Vale come quello fatto da Aula. Il termine è il {data(termineRecesso(ordine.creato_il))}: conta quando l&apos;ha spedito.</p>
+            <div className="campi">
+              <Campo nome="Nome e cognome">
+                <input name="nome" defaultValue={ordine.dati.intestazione.nome} maxLength={200} required />
+              </Campo>
+              <Campo nome="Spedito il">
+                <input type="date" name="ricevutoIl" min={dataIso(ordine.creato_il)} max={dataIso(new Date())} defaultValue={dataIso(new Date())} required />
+              </Campo>
+            </div>
+          </Modulo>
+        </details>
+      )}
+      {ordine.stato === "pagato" && !receduto && (
         <details className="apribile">
           <summary>Registra un rimborso</summary>
           <Modulo azione={rimborsa} invio="Registra rimborso" stile="pericolo" valori={valori} conferma={`Hai già restituito ${euro(ordine.importo_centesimi)} a ${ordine.allievo}?`}>
@@ -143,7 +295,8 @@ export default async function PaginaOrdine({ params, searchParams }: { params: P
   // Un numero d'ordine si indovina facilmente: ognuno vede solo i suoi.
   if (!ordine || (!admin && ordine.allievo_id !== sessione.id)) notFound();
   const { vendite } = await leggiImpostazioni(db);
-  const { intestazione, condizioni } = ordine.dati;
+  const { intestazione, condizioni, iva, recesso } = ordine.dati;
+  const receduto = recessoValido(ordine);
 
   return (
     <>
@@ -152,7 +305,8 @@ export default async function PaginaOrdine({ params, searchParams }: { params: P
       </Titolo>
       <div className="colonne">
         <div className="pila">
-          {!admin && ordine.stato === "pagato" && (
+          {!admin && ordine.stato === "pagato" && receduto && <p className="messaggio info">Hai esercitato il recesso: il corso è chiuso e la segreteria ti restituisce la somma.</p>}
+          {!admin && ordine.stato === "pagato" && !receduto && (
             <section className="scheda">
               <p className="messaggio ok">Pagamento ricevuto: sei iscritto.</p>
               <br />
@@ -174,7 +328,22 @@ export default async function PaginaOrdine({ params, searchParams }: { params: P
               {ordine.motivo_chiusura && `: ${ordine.motivo_chiusura}`}
             </p>
           )}
+          {ordine.recesso && <RicevutaRecesso ordine={ordine} />}
+          {ordine.stato === "rimborsato" && ordine.rimborso_centesimi !== null && ordine.rimborso_centesimi < ordine.importo_centesimi && (
+            <p className="messaggio info">
+              Restituiti {euro(ordine.rimborso_centesimi)} su {euro(ordine.importo_centesimi)}: la differenza è la parte del corso già fornita.
+            </p>
+          )}
           {admin && <Segreteria ordine={ordine} />}
+          {!admin && puoRecedere(ordine) && (
+            <section className="scheda non-stampare">
+              <h2>Diritto di recesso</h2>
+              <p>Se cambi idea puoi recedere fino al {data(termineRecesso(ordine.creato_il))} compreso, senza dire perché.</p>
+              <Link className="pulsante secondario" href={`/ordini/${ordine.id}/recesso`}>
+                {NOME_FUNZIONE_RECESSO}
+              </Link>
+            </section>
+          )}
           {!admin && ordine.stato === "in_attesa" && (
             <Modulo azione={annullaMio} compatto stile="sottile" invio="Annulla l'ordine" valori={{ ordineId: ordine.id }} conferma="Annullare l'ordine? Il posto torna libero." />
           )}
@@ -187,6 +356,17 @@ export default async function PaginaOrdine({ params, searchParams }: { params: P
               <dd>
                 <strong>{euro(ordine.importo_centesimi)}</strong>
               </dd>
+              {iva && (
+                <>
+                  <dt>IVA</dt>
+                  <dd>
+                    {iva.regime === "ordinaria"
+                      ? `${iva.aliquota}% compresa: imponibile ${euro(iva.imponibile_centesimi)}, IVA ${euro(iva.imposta_centesimi)}`
+                      : `Esente, ${normaEsenzione(dataIso(ordine.pagato_il ?? ordine.creato_il))}`}
+                    {admin && serveBollo(iva) && <small style={{ display: "block" }}>In fattura serve l&apos;imposta di bollo.</small>}
+                  </dd>
+                </>
+              )}
               <dt>Ordinato il</dt>
               <dd>{dataOra(ordine.creato_il)}</dd>
               {admin && (
@@ -228,10 +408,26 @@ export default async function PaginaOrdine({ params, searchParams }: { params: P
             <dl>
               <dt>Intestatario</dt>
               <dd>{intestazione.nome}</dd>
-              <dt>CF o P. IVA</dt>
-              <dd>{intestazione.codiceFiscale}</dd>
+              {intestazione.tipo && (
+                <>
+                  <dt>Cliente</dt>
+                  <dd>{consumatore(intestazione) ? "Persona" : "Azienda, professionista o ente"}</dd>
+                </>
+              )}
+              {intestazione.partitaIva && (
+                <>
+                  <dt>Partita IVA</dt>
+                  <dd>{intestazione.partitaIva}</dd>
+                </>
+              )}
+              {intestazione.codiceFiscale && (
+                <>
+                  <dt>{intestazione.tipo ? "Codice fiscale" : "CF o P. IVA"}</dt>
+                  <dd>{intestazione.codiceFiscale}</dd>
+                </>
+              )}
               <dt>Indirizzo</dt>
-              <dd>{intestazione.indirizzo}</dd>
+              <dd>{indirizzoCompleto(intestazione)}</dd>
               {intestazione.recapito && (
                 <>
                   <dt>PEC o codice</dt>
@@ -239,8 +435,22 @@ export default async function PaginaOrdine({ params, searchParams }: { params: P
                 </>
               )}
             </dl>
+            {!admin && ordine.fattura && "numero" in ordine.fattura && (
+              <p>
+                Fattura n. {ordine.fattura.numero} del {data(ordine.fattura.data)}. L&apos;originale è nella tua area riservata dell&apos;Agenzia delle Entrate.
+              </p>
+            )}
             <p className="nota">Questo riepilogo non è una fattura.</p>
           </section>
+          {recesso && (
+            <details className="apribile non-stampare">
+              <summary>Informazioni sul recesso</summary>
+              <p className="nota" style={{ whiteSpace: "pre-wrap" }}>
+                {ordine.dati.avvioAnticipato && "Hai chiesto di iniziare prima dei 14 giorni.\n\n"}
+                {recesso.testo}
+              </p>
+            </details>
+          )}
           <details className="apribile non-stampare">
             <summary>Condizioni di vendita accettate</summary>
             <p className="nota" style={{ whiteSpace: "pre-wrap" }}>

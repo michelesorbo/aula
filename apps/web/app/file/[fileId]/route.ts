@@ -7,5 +7,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
   const sessione = await leggiSessione();
   if (!sessione) return new Response("Non autenticato", { status: 401 });
   const file = await trovaFile(sessione, (await params).fileId);
-  return file ? inviaContenuto(request, file, "private, max-age=300") : new Response("Non trovato", { status: 404 });
+  if (!file) return new Response("Non trovato", { status: 404 });
+  // Le consegne sono lavori personali: su un computer condiviso non devono restare nella memoria del browser.
+  return inviaContenuto(request, file, file.uso === "consegna" ? "private, no-store" : "private, max-age=300");
 }

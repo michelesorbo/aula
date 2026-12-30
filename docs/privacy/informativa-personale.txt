@@ -1,0 +1,56 @@
+INFORMATIVA SULLA PRIVACY PER DOCENTI, PERSONALE E ISPETTORI CHE USANO AULA
+Articoli 13 e 14 del Regolamento (UE) 2016/679 (GDPR). Testo del [DA COMPLETARE: data].
+
+[Aula mostra l'informativa solo agli allievi: questo testo va consegnato a parte, prima di creare l'account.]
+
+1. CHI TRATTA I DATI
+Il titolare del trattamento è [DA COMPLETARE: nome dell'ente, sede, codice fiscale].
+Contatti: [DA COMPLETARE: email e telefono].
+Responsabile della protezione dei dati (DPO): [DA COMPLETARE, o togliere la riga].
+
+2. QUALI DATI
+- Account: nome, email, ruolo, password in forma cifrata, ultimo accesso. Per gli ispettori anche la regione di competenza e la scadenza dell'accesso.
+- Attività su Aula: corsi, lezioni e file creati, appelli, correzioni e valutazioni, avvisi e messaggi, attestati emessi o revocati, impostazioni modificate, dati esportati. Per gli ispettori, le edizioni e i registri consultati. Ogni operazione resta nel registro delle attività con autore, data e ora.
+- Lezioni in diretta: per i docenti, ingressi e uscite dalle stanze BigBlueButton.
+- Sicurezza: indirizzo IP, email, data ed esito di ogni accesso.
+
+3. PERCHÉ E CON QUALE BASE GIURIDICA
+[DA CONFERMARE con il DPO o un legale.]
+- Gestire l'account e svolgere l'incarico: esecuzione del contratto di lavoro o di collaborazione (art. 6, par. 1, lett. b); per gli ispettori, il compito di interesse pubblico dell'ente che li manda (lett. e).
+- Documentare le lezioni e chi le ha tenute, come chiedono le regole regionali: obbligo di legge o compito di interesse pubblico (lett. c ed e).
+- Proteggere la piattaforma e ricostruire chi ha fatto cosa: legittimo interesse alla sicurezza e alla tutela dei diritti (lett. f).
+
+4. CONTROLLO A DISTANZA
+Aula registra orari e operazioni per documentare i corsi e per sicurezza. Non serve a misurare il rendimento delle persone e non va usata a questo scopo.
+[DA CONFERMARE con un consulente del lavoro: se ai dipendenti si applica l'art. 4 della legge 300/1970, e se serve un accordo sindacale o l'autorizzazione dell'Ispettorato del lavoro prima di attivare Aula.]
+
+5. CHI PUÒ VEDERE I DATI
+- Gli amministratori di Aula e il personale autorizzato.
+- Gli allievi dei propri corsi: nome del docente, avvisi, messaggi, commenti alle prove. Nei corsi sulla sicurezza sul lavoro anche i nomi di responsabile, tutor, sviluppatore e autori dei contenuti, come chiede l'Accordo Stato-Regioni 59/CSR del 17 aprile 2025.
+- Le Regioni e gli altri enti che controllano o finanziano i corsi.
+- I fornitori nominati responsabili del trattamento: server [DA COMPLETARE], copie di sicurezza [DA COMPLETARE], email [DA COMPLETARE], videolezioni [DA COMPLETARE], assistenza tecnica [DA COMPLETARE].
+Il tutor AI, se attivo, non usa i dati del personale.
+
+6. AMMINISTRATORI DI SISTEMA
+Le persone che gestiscono il server e il database possono accedere, anche solo tecnicamente, a tutti i dati. I loro nomi sono disponibili presso [DA COMPLETARE: ufficio o pagina interna].
+
+7. DATI FUORI DALL'UNIONE EUROPEA
+[DA COMPLETARE dopo aver letto i contratti dei fornitori.]
+
+8. PER QUANTO TEMPO
+[DA CONFERMARE prima di pubblicare: vedi LEGGIMI.md, "Tempi di conservazione".]
+- Registro delle attività, appelli e dati delle lezioni: 10 anni dalla fine del corso.
+- Accessi e indirizzi IP: 6 mesi.
+- Account: sospeso alla fine dell'incarico; il nome resta nei registri dei corsi per il tempo indicato sopra.
+
+9. DATI OBBLIGATORI
+Senza nome ed email non è possibile creare l'account e svolgere l'incarico su Aula.
+
+10. COOKIE
+Aula usa un solo cookie, necessario dopo l'accesso: dura 8 ore e si cancella quando si esce.
+
+11. DIRITTI
+Si può chiedere di vedere i propri dati e averne una copia, correggerli, cancellarli, limitarne l'uso, riceverli in un formato riutilizzabile e opporsi ai trattamenti basati sul legittimo interesse o su un compito di interesse pubblico, scrivendo a [DA COMPLETARE: email]. Restano gli obblighi di conservazione. Si può fare reclamo al Garante per la protezione dei dati personali (www.garanteprivacy.it) o rivolgersi al giudice.
+
+12. RISERVATEZZA
+Chi usa Aula per lavoro vede dati di altre persone: può usarli solo per il proprio incarico, non può copiarli fuori dagli strumenti dell'ente e deve segnalare subito un accesso sospetto o un dato perso a [DA COMPLETARE: contatto].
