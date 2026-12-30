@@ -15,12 +15,12 @@ export type Requisito = { nome: string; soddisfatto: boolean; dettaglio: string;
 
 type RigaEdizione = {
   corso_id: string; corso: string; riferimento_normativo: string; ore_totali: number; modalita: string; soglia_frequenza: number; presa_visione: boolean;
-  data_inizio: string; data_fine: string; allievo: string; codice_fiscale: string | null; data_nascita: string | null; luogo_nascita: string | null;
+  data_inizio: string; data_fine: string; allievo: string; codice_fiscale: string | null; data_nascita: string | null; luogo_nascita: string | null; chiusa: boolean;
 };
 
 const SQL_EDIZIONE = `
   SELECT c.id AS corso_id, c.titolo AS corso, c.riferimento_normativo, c.ore_totali, c.modalita, c.soglia_frequenza, c.presa_visione,
-         e.data_inizio::text, e.data_fine::text, a.nome AS allievo, a.codice_fiscale, a.data_nascita::text, a.luogo_nascita
+         e.data_inizio::text, e.data_fine::text, a.nome AS allievo, a.codice_fiscale, a.data_nascita::text, a.luogo_nascita, i.chiusa_il IS NOT NULL AS chiusa
     FROM iscrizioni i JOIN edizioni e ON e.id = i.edizione_id JOIN corsi c ON c.id = e.corso_id JOIN allievi a ON a.id = i.allievo_id
    WHERE i.edizione_id = $1 AND i.allievo_id = $2`;
 
@@ -41,6 +41,7 @@ export async function requisitiAttestato(edizioneId: string, allievoId: string, 
   const [gradimento] = await db.query("SELECT 1 FROM gradimento_compilato WHERE edizione_id = $1 AND allievo_id = $2", [edizioneId, allievoId]);
 
   return [
+    ...(dati.chiusa ? [{ nome: "Iscrizione", soddisfatto: false, dettaglio: "chiusa dopo un recesso", bloccante: true }] : []),
     {
       nome: "Frequenza",
       soddisfatto: percentuale >= dati.soglia_frequenza,
@@ -183,7 +184,7 @@ export async function inviaGradimento(edizioneId: string, allievoId: string, ris
   await db.transazione(async (tx) => {
     const nuova = await tx.query(
       `INSERT INTO gradimento_compilato (edizione_id, allievo_id)
-       SELECT edizione_id, allievo_id FROM iscrizioni WHERE edizione_id = $1 AND allievo_id = $2 ON CONFLICT DO NOTHING RETURNING edizione_id`,
+       SELECT edizione_id, allievo_id FROM iscrizioni WHERE edizione_id = $1 AND allievo_id = $2 AND chiusa_il IS NULL ON CONFLICT DO NOTHING RETURNING edizione_id`,
       [edizioneId, allievoId],
     );
     if (nuova.length === 0) throw new ErroreUtente("Hai già compilato il questionario.");

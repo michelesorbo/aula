@@ -32,8 +32,24 @@ export type Corso = {
   verifica_con_frequenza: boolean;
   /** L'allievo conferma di aver letto la scheda del corso (ASR-08). */
   presa_visione: boolean;
+  /** Il corso segue l'Accordo 59/CSR: vedi `regoleSicurezza`. */
+  sicurezza_lavoro: boolean;
+  progetto: Progetto;
   copertina_id: string | null;
 };
+/** Scheda progettuale (ASR-08): ciò che Aula non può ricavare da sola. Vuoto = non indicato. */
+export type Progetto = {
+  /** Firma il verbale della verifica finale (ASR-06). */
+  responsabile: string;
+  tutorContenuto: string;
+  tutorProcesso: string;
+  sviluppatore: string;
+  /** Chi ha scritto i contenuti di ogni unità didattica. */
+  autori: string;
+  /** Titoli o competenze richiesti per iscriversi. */
+  requisitiIngresso: string;
+};
+export const PROGETTO_VUOTO: Progetto = { responsabile: "", tutorContenuto: "", tutorProcesso: "", sviluppatore: "", autori: "", requisitiIngresso: "" };
 /** La copertina si cambia a parte: vedi copertine.ts. */
 export type DatiCorso = Omit<Corso, "id" | "copertina_id">;
 export type Lezione = {
@@ -52,27 +68,43 @@ export type Lezione = {
 export type Modulo = { id: string; titolo: string; descrizione: string; lezioni: Array<Omit<Lezione, "blocchi">> };
 
 const CAMPI_CORSO = `id, titolo, descrizione, obiettivi, regione, tipo, regolamentato, ore_totali, test_previsti, stato, modalita,
-  riferimento_normativo, tema, sequenziale, soglia_frequenza, verifica_con_frequenza, presa_visione, ore_teoria, copertina_id`;
+  riferimento_normativo, tema, sequenziale, soglia_frequenza, verifica_con_frequenza, presa_visione, ore_teoria, sicurezza_lavoro, progetto, copertina_id`;
 
 export async function leggiCorso(corsoId: string, db: Db): Promise<Corso | null> {
   const [corso] = await db.query<Corso>(`SELECT ${CAMPI_CORSO} FROM corsi WHERE id = $1`, [corsoId]);
-  return corso ?? null;
+  return corso ? { ...corso, progetto: { ...PROGETTO_VUOTO, ...corso.progetto } } : null;
+}
+
+/** Il corso ha una parte e-learning: l'Accordo chiede la scheda progettuale con presa visione (parte IV, 3.3.4 e 3.4). */
+export const haElearning = (modalita: Corso["modalita"]): boolean => modalita === "e-learning" || modalita === "mista";
+
+/**
+ * Regole che l'Accordo 59/CSR impone ai corsi sulla sicurezza: si accendono da sole.
+ * Le ripete il vincolo `corsi_regole_sicurezza` del database.
+ */
+export function regoleSicurezza<T extends Pick<DatiCorso, "sicurezza_lavoro" | "soglia_frequenza" | "verifica_con_frequenza" | "presa_visione" | "modalita">>(d: T): T {
+  if (!d.sicurezza_lavoro) return d;
+  if (d.soglia_frequenza < 90) throw new ErroreUtente("I corsi sulla sicurezza sul lavoro chiedono almeno il 90% di frequenza.");
+  return { ...d, verifica_con_frequenza: true, presa_visione: d.presa_visione || haElearning(d.modalita) };
 }
 
 const valoriCorso = (d: DatiCorso) => [
   d.titolo, d.descrizione, d.obiettivi, d.regione, d.tipo, d.regolamentato, d.ore_totali, d.test_previsti, d.stato,
   d.modalita, d.riferimento_normativo, d.tema, d.sequenziale, d.soglia_frequenza, d.verifica_con_frequenza, d.presa_visione, d.ore_teoria,
+  d.sicurezza_lavoro, JSON.stringify(d.progetto),
 ];
 
 const codice = (prefisso: string) => `${prefisso}-${randomBytes(4).toString("hex").toUpperCase()}`;
 
-export async function creaCorso(dati: DatiCorso, attore: string, db: Db): Promise<string> {
+export async function creaCorso(richiesti: DatiCorso, attore: string, db: Db): Promise<string> {
+  const dati = regoleSicurezza(richiesti);
   const id = codice("CRS");
   await db.transazione(async (tx) => {
     await tx.query(
       `INSERT INTO corsi (id, titolo, descrizione, obiettivi, regione, tipo, regolamentato, ore_totali, test_previsti, stato,
-                          modalita, riferimento_normativo, tema, sequenziale, soglia_frequenza, verifica_con_frequenza, presa_visione, ore_teoria, creato_da)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
+                          modalita, riferimento_normativo, tema, sequenziale, soglia_frequenza, verifica_con_frequenza, presa_visione, ore_teoria,
+                          sicurezza_lavoro, progetto, creato_da)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20::jsonb, $21)`,
       [id, ...valoriCorso(dati), attore],
     );
     await tx.query("INSERT INTO moduli (corso_id, titolo) VALUES ($1, 'Modulo 1')", [id]);
@@ -81,15 +113,40 @@ export async function creaCorso(dati: DatiCorso, attore: string, db: Db): Promis
   return id;
 }
 
-export async function aggiornaCorso(corsoId: string, dati: DatiCorso, attore: string, db: Db): Promise<void> {
+/**
+ * Decidono ore, attestati e quale regione controlla il corso. A edizioni avviate li cambia
+ * solo l'amministratore: il docente di una classe non deve spostare le regole di tutte.
+ */
+const REGOLE: ReadonlyArray<[keyof DatiCorso, string]> = [
+  ["regione", "regione"], ["tipo", "tipo"], ["regolamentato", "corso regolamentato"], ["ore_totali", "ore totali"], ["ore_teoria", "ore di teoria"],
+  ["test_previsti", "test previsti"], ["modalita", "modalità"], ["soglia_frequenza", "frequenza minima"], ["verifica_con_frequenza", "verifica solo con la frequenza"], ["presa_visione", "conferma della scheda"],
+  ["sicurezza_lavoro", "corso sulla sicurezza sul lavoro"],
+];
+
+export async function aggiornaCorso(corsoId: string, richiesti: DatiCorso, attore: string, db: Db, { amministratore }: { amministratore: boolean }): Promise<void> {
+  const dati = regoleSicurezza(richiesti);
+  const attuale = await leggiCorso(corsoId, db);
+  if (!attuale) throw new ErroreUtente("Corso non trovato.");
+  const cambiate = REGOLE.filter(([campo]) => attuale[campo] !== dati[campo]);
+  const nascosto = dati.stato === "bozza" && attuale.stato !== "bozza";
+  if (!amministratore && (cambiate.length > 0 || nascosto)) {
+    const avviate = await db.query("SELECT 1 FROM edizioni WHERE corso_id = $1 AND stato <> 'pianificata' LIMIT 1", [corsoId]);
+    if (avviate.length > 0) {
+      const cosa = [...cambiate.map(([, nome]) => nome), ...(nascosto ? ["ritorno in bozza"] : [])].join(", ");
+      throw new ErroreUtente(`Il corso ha già edizioni avviate: questi dati li può cambiare solo un amministratore (${cosa}).`);
+    }
+  }
   await db.query(
     `UPDATE corsi SET titolo = $2, descrizione = $3, obiettivi = $4, regione = $5, tipo = $6, regolamentato = $7, ore_totali = $8,
             test_previsti = $9, stato = $10, modalita = $11, riferimento_normativo = $12, tema = $13, sequenziale = $14,
-            soglia_frequenza = $15, verifica_con_frequenza = $16, presa_visione = $17, ore_teoria = $18, aggiornato_il = now()
+            soglia_frequenza = $15, verifica_con_frequenza = $16, presa_visione = $17, ore_teoria = $18,
+            sicurezza_lavoro = $19, progetto = $20::jsonb, aggiornato_il = now()
       WHERE id = $1`,
     [corsoId, ...valoriCorso(dati)],
   );
-  await registraAudit(db, attore, "modifica_corso", { corsoId });
+  // Le regole con il valore di prima e di dopo: chi controlla deve poter ricostruire il cambiamento.
+  const regole = Object.fromEntries(cambiate.map(([campo]) => [campo, { prima: attuale[campo], dopo: dati[campo] }]));
+  await registraAudit(db, attore, "modifica_corso", { corsoId, ...regole, ...(attuale.stato !== dati.stato && { stato: { prima: attuale.stato, dopo: dati.stato } }) });
 }
 
 const CAMPI_LEZIONE = "l.id, l.modulo_id, l.titolo, l.tipo, l.pubblicata, l.obbligatoria, l.durata_minuti, l.minuti_minimi, l.quiz_id, l.pacchetto_id";
@@ -327,8 +384,9 @@ export async function duplicaCorso(corsoId: string, attore: string, db: Db): Pro
     const { id: _id, copertina_id, ...dati } = corso;
     await tx.query(
       `INSERT INTO corsi (id, titolo, descrizione, obiettivi, regione, tipo, regolamentato, ore_totali, test_previsti, stato,
-                          modalita, riferimento_normativo, tema, sequenziale, soglia_frequenza, verifica_con_frequenza, presa_visione, ore_teoria, creato_da, copertina_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
+                          modalita, riferimento_normativo, tema, sequenziale, soglia_frequenza, verifica_con_frequenza, presa_visione, ore_teoria,
+                          sicurezza_lavoro, progetto, creato_da, copertina_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20::jsonb, $21, $22)`,
       [nuovoCorso, ...valoriCorso({ ...dati, titolo: `${dati.titolo} (copia)`, stato: "bozza" }), attore, copertina_id],
     );
     await copiaLayoutCorso(corsoId, nuovoCorso, attore, tx);

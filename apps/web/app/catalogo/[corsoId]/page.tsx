@@ -7,7 +7,7 @@ import CornicePubblica from "@/components/CornicePubblica";
 import Icona, { ICONE_LEZIONE } from "@/components/Icona";
 import Modulo from "@/components/Modulo";
 import { testoInHtml } from "@/lib/didattica";
-import { catalogo, getDb, leggiImpostazioni, ordineAperto, strutturaCorso, type Offerta } from "@/lib/dominio";
+import { catalogo, getDb, leggiImpostazioni, notaIva, ordineAperto, strutturaCorso, type Offerta } from "@/lib/dominio";
 import { data, MODALITA_CORSO, prezzo, TIPI_LEZIONE } from "@/lib/formato";
 import { iscrizioneAlCorso } from "@/lib/permessi";
 import { leggiSessione } from "@/lib/sessione";
@@ -29,7 +29,10 @@ function Edizione({ offerta, azione }: { offerta: Offerta; azione: ReactNode }) 
         {offerta.iscrizioni_al && offerta.aperta && <small>Iscrizioni entro il {data(offerta.iscrizioni_al)}</small>}
         {offerta.posti_liberi !== null && offerta.posti_liberi > 0 && <small>{offerta.posti_liberi === 1 ? "Ultimo posto" : `${offerta.posti_liberi} posti liberi`}</small>}
       </span>
-      <strong className="prezzo">{prezzo(offerta.prezzo_centesimi)}</strong>
+      <span className="principale" style={{ flex: "none" }}>
+        <strong className="prezzo">{prezzo(offerta.prezzo_centesimi)}</strong>
+        {offerta.prezzo_centesimi > 0 && notaIva(offerta.iva) && <small>{notaIva(offerta.iva)}</small>}
+      </span>
       <div style={{ flexBasis: "100%" }}>{azione}</div>
     </li>
   );

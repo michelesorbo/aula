@@ -20,3 +20,23 @@ test("verbale della verifica finale in PDF: prova, iscritti, esiti e spazi per l
   }
   assert.equal(nomeFileVerbale(verbale), "verbale-verifica-finale-EDZ-DEMO-001-A.pdf");
 });
+
+test("verbale di un corso sulla sicurezza: gli elementi del punto 5 dell'Accordo", async () => {
+  await db.query(
+    `UPDATE corsi SET sicurezza_lavoro = true, verifica_con_frequenza = true, presa_visione = true, riferimento_normativo = 'Accordo 59/CSR', progetto = '{"responsabile": "Rita Inventata"}'
+      WHERE id IN ('CRS-DEMO-001', 'CRS-DEMO-002')`,
+  );
+  const pdf = async (edizione: string) => testoPdf(await creaPdfVerbale((await verbaleVerifica(edizione, db))!, new Date("2026-12-18T16:00:00Z")));
+
+  const online = await pdf("EDZ-DEMO-001-0");
+  for (const atteso of [
+    "Soggetto formatore: Ente di formazione Esempio, Città Inventata, codice fiscale 00000000000", "Accordo 59/CSR · 24 ore", "Riconoscere le minacce (25 min)",
+    "Ammessi alla verifica: 1 su 1 iscritti", "Superata", "Data della verifica: 15 ott 2026", "Luogo della verifica: ____", "Firma del responsabile del progetto formativo", "Rita Inventata",
+  ]) {
+    assert.ok(online.includes(atteso), `nel PDF manca "${atteso}"\n${online}`);
+  }
+  assert.match(await pdf("EDZ-DEMO-001-A"), /Non ammessi, frequenza sotto il 90%: .*Bruno Prova \(\d+%\)/s);
+
+  const aMano = await pdf("EDZ-DEMO-002-A");
+  for (const atteso of ["Colloquio, simulazione o prova pratica", "Data della verifica: ____", "Argomenti trattati e annotazioni"]) assert.ok(aMano.includes(atteso), `nel PDF manca "${atteso}"\n${aMano}`);
+});

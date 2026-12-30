@@ -23,7 +23,7 @@ export async function riepilogoEdizioni(s: Sessione, filtri: { stato?: string; r
                             WHERE edizione_id = e.id AND stato IN ('superato', 'non_superato')) q
        CROSS JOIN LATERAL (SELECT count(*)::int AS n FROM attestati WHERE edizione_id = e.id AND revocato_il IS NULL) t
        CROSS JOIN LATERAL (SELECT count(DISTINCT r.id)::int AS n, avg(v.value::numeric)::float8 AS media FROM risposte_gradimento r
-                            CROSS JOIN LATERAL jsonb_each_text(r.risposte) v WHERE r.edizione_id = e.id AND v.value ~ '^[1-5]$') g
+                            CROSS JOIN LATERAL jsonb_each_text(r.risposte->'voti') v WHERE r.edizione_id = e.id AND v.value ~ '^[1-5]$') g
       WHERE ${EDIZIONI_VISIBILI} AND ($4 = '' OR e.stato = $4) AND ($5 = '' OR c.regione = $5)
       ORDER BY e.data_inizio DESC, e.id LIMIT 500`,
     [...parametriVisibilita(s), filtri.stato ?? "", filtri.regione ?? ""],

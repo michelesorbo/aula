@@ -237,6 +237,7 @@ export function avvisiVerificaFinale(quiz: { soglia: number; domande_estratte: n
     avvisi.push("Alcune domande hanno meno di tre alternative.");
   }
   if (quiz.soglia < 70) avvisi.push("Soglia sotto il 70%.");
+  if (new Set(domande.map((d) => d.punti)).size > 1) avvisi.push("Le domande valgono punti diversi: per i corsi sulla sicurezza il 70% si conta sulle domande, non sui punti.");
   return avvisi;
 }
 

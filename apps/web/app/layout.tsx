@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Space_Grotesk } from "next/font/google";
 import type { ReactNode } from "react";
 import Navigazione, { type Voce } from "@/components/Navigazione";
-import { getDb } from "@/lib/dominio";
+import { DA_FARE_ORDINI, getDb } from "@/lib/dominio";
 import { EDIZIONI_VISIBILI, parametriVisibilita } from "@/lib/permessi";
 import { leggiSessione, type Ruolo, type Sessione } from "@/lib/sessione";
 import { esci } from "./accesso/azioni";
@@ -79,8 +79,8 @@ async function menu(sessione: Sessione): Promise<Voce[]> {
                      UNION ALL SELECT edizione_id FROM tentativi_quiz WHERE stato = 'da_correggere') x ON x.edizione_id = e.id
               WHERE ${EDIZIONI_VISIBILI}) AS valutazioni,
             (SELECT count(*)::int FROM ordini WHERE allievo_id = $2) AS ordini,
-            (SELECT count(*)::int FROM ordini WHERE stato = 'in_attesa' AND scade_il > now()
-                AND (allievo_id = $2 OR ($1 = 'amministratore' AND metodo = 'bonifico'))) AS da_pagare`,
+            (SELECT count(*)::int FROM ordini o WHERE (o.stato = 'in_attesa' AND o.scade_il > now()
+                AND (o.allievo_id = $2 OR ($1 = 'amministratore' AND o.metodo = 'bonifico'))) OR ($1 = 'amministratore' AND ${DA_FARE_ORDINI.recesso})) AS da_pagare`,
     parametriVisibilita(sessione),
   );
   const contatori: Record<string, number> = { "/notifiche": c!.notifiche, "/valutazioni": c!.valutazioni, "/ordini": c!.da_pagare };
@@ -92,7 +92,11 @@ async function menu(sessione: Sessione): Promise<Voce[]> {
 
 export default async function Layout({ children }: { children: ReactNode }) {
   const sessione = await leggiSessione();
-  const demo = !process.env.DATABASE_URL && <div className="avviso-demo">Ambiente dimostrativo: dati inventati, azzerati a ogni riavvio.</div>;
+  const demo = !process.env.DATABASE_URL && (
+    <aside className="avviso-demo" aria-label="Ambiente di prova">
+      Ambiente dimostrativo: dati inventati, azzerati a ogni riavvio.
+    </aside>
+  );
   return (
     <html lang="it" className={`${carattereTesto.variable} ${carattereTitoli.variable}`}>
       <body>

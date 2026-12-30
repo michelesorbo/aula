@@ -4,6 +4,7 @@ import Modulo from "@/components/Modulo";
 import { Campo, Vuoto } from "@/components/Pagina";
 import { getDb, strutturaCorso } from "@/lib/dominio";
 import { TIPI_LEZIONE } from "@/lib/formato";
+import { leggiOrigineScorm, pacchettiEsterniAmmessi } from "@/lib/origine-scorm";
 import { richiediCorsoModificabile } from "@/lib/permessi";
 import { permessoAnteprima } from "@/lib/permessi-firmati";
 import { eliminaPacchetto, lezioneDaPacchetto } from "../../azioni";
@@ -103,8 +104,17 @@ export default async function PacchettiScorm({ params }: { params: Promise<{ cor
         </section>
         <section className="scheda">
           <h2>Carica un pacchetto già pronto</h2>
-          <CaricaPacchetto corsoId={corso.id} />
-          <p className="nota">Carica solo pacchetti di cui ti fidi: contengono codice che gira nel browser degli allievi. Aula gli impedisce di contattare altri siti.</p>
+          {pacchettiEsterniAmmessi() ? (
+            <>
+              <CaricaPacchetto corsoId={corso.id} />
+              <p className="nota">
+                Carica solo pacchetti di cui ti fidi: contengono codice che gira nel browser degli allievi.{" "}
+                {leggiOrigineScorm().config ? "Aula lo tiene su un indirizzo separato, dove non trova i dati degli allievi." : "Finché non c'è un indirizzo separato, quel codice può leggere le pagine dell'allievo."}
+              </p>
+            </>
+          ) : (
+            <p>Per caricare pacchetti fatti da altri serve un indirizzo separato per gli SCORM: lo imposta chi gestisce il server.</p>
+          )}
         </section>
       </div>
     </>

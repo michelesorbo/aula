@@ -41,29 +41,49 @@ export default function ScormPlayer({ tentativoId, contenuto, verifica }: Props)
 
 type SuAvvio = { suAvvio: (avviato: boolean) => void };
 
+/** Oltre questo tempo l'altro indirizzo si considera irraggiungibile: il browser non lo dice. */
+const ATTESA_APERTURA_MS = 20_000;
+
 function Esterno({ url, suAvvio }: { url: string } & SuAvvio) {
   const cornice = useRef<HTMLIFrameElement>(null);
+  const [muto, setMuto] = useState(false);
   useEffect(() => {
     const origine = new URL(url).origin;
     const ascolta = (evento: MessageEvent<unknown>) => {
       if (evento.origin !== origine || evento.source !== cornice.current?.contentWindow) return;
-      if ((evento.data as { tipo?: unknown } | null)?.tipo === "aula:avviato") suAvvio(true);
+      const tipo = (evento.data as { tipo?: unknown } | null)?.tipo;
+      if (tipo === "aula:pronto") {
+        clearTimeout(attesa);
+        setMuto(false);
+      }
+      if (tipo === "aula:avviato") suAvvio(true);
     };
+    const attesa = setTimeout(() => setMuto(true), ATTESA_APERTURA_MS);
     window.addEventListener("message", ascolta);
     // Il contenuto parte solo quando c'è chi ascolta: il messaggio di avvio non va perso.
     if (cornice.current) cornice.current.src = url;
-    return () => window.removeEventListener("message", ascolta);
+    return () => {
+      clearTimeout(attesa);
+      window.removeEventListener("message", ascolta);
+    };
   }, [url, suAvvio]);
   return (
-    <iframe
-      ref={cornice}
-      title="Contenuto del corso"
-      className="lettore-scorm"
-      // allow-same-origin è l'origine dei contenuti, non quella di Aula. Senza
-      // allow-top-navigation il contenuto non può portare via la pagina.
-      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
-      referrerPolicy="no-referrer"
-    />
+    <>
+      {muto && (
+        <p className="messaggio avviso" role="alert">
+          Il contenuto non si apre. Ricarica la pagina; se non basta avvisa la segreteria: l&apos;indirizzo {new URL(url).host} non risponde.
+        </p>
+      )}
+      <iframe
+        ref={cornice}
+        title="Contenuto del corso"
+        className="lettore-scorm"
+        // allow-same-origin è l'origine dei contenuti, non quella di Aula. Senza
+        // allow-top-navigation il contenuto non può portare via la pagina.
+        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+        referrerPolicy="no-referrer"
+      />
+    </>
   );
 }
 

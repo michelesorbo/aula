@@ -9,7 +9,10 @@ import { richiediRuolo, type Ruolo } from "@/lib/sessione";
 import { cambiaStato, invita, invitaPerEmail, modificaUtente } from "../../azioni";
 import CampiUtente, { type ValoriUtente } from "../../CampiUtente";
 
-export const metadata: Metadata = { title: "Utente" };
+// Il codice e non il nome: il titolo resta nella cronologia del browser.
+export async function generateMetadata({ params }: { params: Promise<{ utenteId: string }> }): Promise<Metadata> {
+  return { title: `Utente ${(await params).utenteId}` };
+}
 
 type Riga = ValoriUtente & { id: string; nome: string; ruolo: Ruolo; stato: string; accede: boolean; verificata: boolean; ultimo_accesso: Date | null; creato_il: Date };
 

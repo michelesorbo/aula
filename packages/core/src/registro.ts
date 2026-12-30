@@ -1,6 +1,7 @@
 // Registro delle operazioni, impostazioni dell'ente, notifiche e CSV.
 import type { Db } from "../../db/src/client.ts";
 import { accodaNotifiche } from "./posta/coda.ts";
+import { CONDIZIONI_DI_ESEMPIO, INFORMAZIONI_RECESSO } from "./vendite/testi.ts";
 
 export async function registraAudit(db: Db, attore: string, azione: string, dettagli: Record<string, unknown>): Promise<void> {
   await db.query("INSERT INTO audit_log (attore, azione, dettagli) VALUES ($1, $2, $3::jsonb)", [attore, azione, JSON.stringify(dettagli)]);
@@ -28,7 +29,11 @@ export type Vendite = {
   giorniPagamento: number;
   notaPrezzi: string;
 };
-export type Impostazioni = { ente: Ente; privacy: Documento; condizioni: Documento; vendite: Vendite; condizioniVendita: Documento };
+export type Impostazioni = {
+  ente: Ente; privacy: Documento; condizioni: Documento; vendite: Vendite; condizioniVendita: Documento;
+  /** Informazioni sul recesso e modulo tipo: valgono per chi compra come persona. */
+  recesso: Documento;
+};
 
 export const IMPOSTAZIONI_PREDEFINITE: Impostazioni = {
   ente: { nome: "Ente di formazione", sede: "", codiceFiscale: "", legaleRappresentante: "", email: "", telefono: "" },
@@ -43,11 +48,8 @@ export const IMPOSTAZIONI_PREDEFINITE: Impostazioni = {
       "TESTO DI ESEMPIO, da sostituire con le condizioni dell'ente.\n\nL'account è personale. I materiali didattici sono riservati agli iscritti: non possono essere copiati, registrati o diffusi ad altri.",
   },
   vendite: { registrazioneAperta: false, intestatarioConto: "", iban: "", giorniPagamento: 7, notaPrezzi: "" },
-  condizioniVendita: {
-    versione: 1,
-    testo:
-      "TESTO DI ESEMPIO, da sostituire con le condizioni di vendita dell'ente.\n\nQui vanno indicati almeno: chi vende, cosa comprende il prezzo, come e quando si paga, il diritto di recesso con i suoi termini e le sue eccezioni, come chiedere un rimborso e a chi rivolgersi per un reclamo.",
-  },
+  condizioniVendita: { versione: 1, testo: CONDIZIONI_DI_ESEMPIO },
+  recesso: { versione: 1, testo: INFORMAZIONI_RECESSO },
 };
 
 export async function leggiImpostazioni(db: Db): Promise<Impostazioni> {
@@ -59,6 +61,7 @@ export async function leggiImpostazioni(db: Db): Promise<Impostazioni> {
     condizioni: { ...IMPOSTAZIONI_PREDEFINITE.condizioni, ...salvate["condizioni"] },
     vendite: { ...IMPOSTAZIONI_PREDEFINITE.vendite, ...salvate["vendite"] },
     condizioniVendita: { ...IMPOSTAZIONI_PREDEFINITE.condizioniVendita, ...salvate["condizioniVendita"] },
+    recesso: { ...IMPOSTAZIONI_PREDEFINITE.recesso, ...salvate["recesso"] },
   };
 }
 
@@ -90,11 +93,13 @@ export async function salvaImpostazioni(nuove: { ente: Ente; privacy: string; co
 }
 
 /** Salva catalogo e vendite. Il cambio di IBAN resta nel registro: è il dato che fa gola a chi truffa. */
-export async function salvaVendite(nuove: Vendite & { condizioniVendita: string }, attore: string, db: Db): Promise<void> {
+export async function salvaVendite(nuove: Vendite & { condizioniVendita: string; recesso: string }, attore: string, db: Db): Promise<void> {
   const attuali = await leggiImpostazioni(db);
-  const { condizioniVendita, ...vendite } = nuove;
+  const { condizioniVendita, recesso, ...vendite } = nuove;
   await db.transazione(async (tx) => {
-    await scriviImpostazioni(tx, { vendite, condizioniVendita: nuovaVersione(attuali.condizioniVendita, condizioniVendita) });
+    await scriviImpostazioni(tx, {
+      vendite, condizioniVendita: nuovaVersione(attuali.condizioniVendita, condizioniVendita), recesso: nuovaVersione(attuali.recesso, recesso),
+    });
     await registraAudit(tx, attore, "modifica_vendite", {
       registrazioneAperta: vendite.registrazioneAperta, ibanCambiato: vendite.iban !== attuali.vendite.iban,
     });
@@ -119,7 +124,7 @@ export async function notifica(
 }
 
 export async function iscrittiEdizione(db: Db, edizioneId: string): Promise<string[]> {
-  const righe = await db.query<{ allievo_id: string }>("SELECT allievo_id FROM iscrizioni WHERE edizione_id = $1", [edizioneId]);
+  const righe = await db.query<{ allievo_id: string }>("SELECT allievo_id FROM iscrizioni WHERE edizione_id = $1 AND chiusa_il IS NULL", [edizioneId]);
   return righe.map((r) => r.allievo_id);
 }
 
@@ -128,12 +133,13 @@ export async function iscrittiEdizione(db: Db, edizioneId: string): Promise<stri
 /**
  * CSV con punto e virgola e BOM, come lo apre Excel in italiano. Le celle che
  * iniziano con = + - @ prendono un apostrofo: un nome non deve diventare una formula.
+ * Tra virgolette anche quelle con una virgola, che altri programmi usano per dividere.
  */
 export function creaCsv(intestazioni: readonly string[], righe: ReadonlyArray<readonly unknown[]>): string {
   const cella = (valore: unknown) => {
     let testo = valore === null || valore === undefined ? "" : valore instanceof Date ? valore.toISOString() : String(valore);
-    if (typeof valore !== "number" && /^[=+\-@\t\r]/.test(testo)) testo = `'${testo}`;
-    return /[";\r\n]/.test(testo) ? `"${testo.replaceAll('"', '""')}"` : testo;
+    if (typeof valore !== "number" && /^\s*[=+\-@＝＋－＠\t\r]/.test(testo)) testo = `'${testo}`;
+    return /[",;\t\r\n]/.test(testo) ? `"${testo.replaceAll('"', '""')}"` : testo;
   };
   return `\uFEFF${[intestazioni, ...righe].map((riga) => riga.map(cella).join(";")).join("\r\n")}\r\n`;
 }
@@ -200,9 +206,13 @@ export type StatoBackup = {
   riuscitoIl: Date | null;
   /** Nessun backup completo da più di 36 ore: se il worker è acceso ne fa uno ogni notte. */
   inRitardo: boolean;
+  /** Ultima copia fuori sede. */
+  copia: { quando: Date; esito: string; errore: string | null; inRitardo: boolean } | null;
+  /** Ultima prova di ripristino. */
+  prova: { quando: Date; esito: string; origine: string | null; problemi: string[] } | null;
 };
 
-/** Esito degli ultimi backup notturni, scritto dal worker in `audit_log`. */
+/** Esito degli ultimi backup, copie fuori sede e prove di ripristino, scritto dal worker in `audit_log`. */
 export async function statoBackup(db: Db, adesso = new Date()): Promise<StatoBackup> {
   type Copie = { mancanti?: string[] };
   const righe = await db.query<{ creato_il: Date; dettagli: { esito?: string; file?: string; errore?: string; copie?: { file?: Copie; scorm?: Copie } } }>(
@@ -211,6 +221,13 @@ export async function statoBackup(db: Db, adesso = new Date()): Promise<StatoBac
      (SELECT creato_il, dettagli, id FROM audit_log WHERE azione = 'backup_notturno' AND dettagli->>'esito' = 'riuscito' ORDER BY id DESC LIMIT 1)
      ORDER BY id DESC`,
   );
+  const altre = await db.query<{ azione: string; creato_il: Date; dettagli: { esito?: string; errore?: string; origine?: string; problemi?: string[] } }>(
+    `SELECT DISTINCT ON (azione) azione, creato_il, dettagli FROM audit_log
+      WHERE azione IN ('copia_fuori_sede', 'prova_ripristino') ORDER BY azione, id DESC`,
+  );
+  const copiaFuori = altre.find((r) => r.azione === "copia_fuori_sede");
+  const prova = altre.find((r) => r.azione === "prova_ripristino");
+  const vecchio = (quando: Date) => adesso.getTime() - quando.getTime() > 36 * 3600_000;
   const [ultimo] = righe;
   const riuscitoIl = righe.find((r) => r.dettagli.esito === "riuscito")?.creato_il ?? null;
   const copie = ultimo?.dettagli.copie;
@@ -225,6 +242,12 @@ export async function statoBackup(db: Db, adesso = new Date()): Promise<StatoBac
         }
       : null,
     riuscitoIl,
-    inRitardo: riuscitoIl === null || adesso.getTime() - riuscitoIl.getTime() > 36 * 3600_000,
+    inRitardo: riuscitoIl === null || vecchio(riuscitoIl),
+    copia: copiaFuori
+      ? { quando: copiaFuori.creato_il, esito: copiaFuori.dettagli.esito ?? "", errore: copiaFuori.dettagli.errore ?? null, inRitardo: copiaFuori.dettagli.esito !== "riuscita" || vecchio(copiaFuori.creato_il) }
+      : null,
+    prova: prova
+      ? { quando: prova.creato_il, esito: prova.dettagli.esito ?? "", origine: prova.dettagli.origine ?? null, problemi: prova.dettagli.problemi ?? [] }
+      : null,
   };
 }

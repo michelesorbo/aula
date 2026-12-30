@@ -40,9 +40,9 @@ export default async function Progettazione({ searchParams }: { searchParams: Pr
           {corsi.map((c) => (
             <article key={c.id} className={`scheda-corso tema-${c.tema}`}>
               <div {...copertina(c.copertina_id)}>
-                <h3>
+                <h2>
                   <Link href={`/progettazione/${c.id}`}>{c.titolo}</Link>
-                </h3>
+                </h2>
               </div>
               <div className="corpo">
                 <p>

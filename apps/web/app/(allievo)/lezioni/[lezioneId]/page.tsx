@@ -14,12 +14,16 @@ import {
 import { data, dataOra, STATI_LEZIONE, STATI_TENTATIVO, TIPI_LEZIONE } from "@/lib/formato";
 import { leggiOrigineScorm } from "@/lib/origine-scorm";
 import { permessoScorm } from "@/lib/permessi-firmati";
-import { richiediRuolo } from "@/lib/sessione";
+import { leggiSessione, richiediRuolo } from "@/lib/sessione";
 import { trovaLezione, type LezioneAllievo } from "@/lib/studio";
 import { completa, inizia } from "../../azioni";
 import ConsegnaCompito from "./ConsegnaCompito";
 
-export const metadata: Metadata = { title: "Lezione" };
+export async function generateMetadata({ params }: { params: Promise<{ lezioneId: string }> }): Promise<Metadata> {
+  const sessione = await leggiSessione();
+  const trovata = sessione && (await trovaLezione(sessione, (await params).lezioneId));
+  return { title: trovata ? `${trovata.lezione.titolo} · ${trovata.iscrizione.corso}` : "Lezione" };
+}
 
 export default async function PaginaLezione({ params }: { params: Promise<{ lezioneId: string }> }) {
   const sessione = await richiediRuolo("allievo");
@@ -39,6 +43,55 @@ export default async function PaginaLezione({ params }: { params: Promise<{ lezi
 
   return (
     <div className={`lettura tema-${iscrizione.tema}`}>
+      <article className="foglio">
+        <p className="nota" style={{ display: "flex", gap: ".6rem", alignItems: "center", margin: "0 0 .4rem" }}>
+          <Icona nome={ICONE_LEZIONE[lezione.tipo]!} /> {TIPI_LEZIONE[lezione.tipo]} · {lezione.durata_minuti} min
+          {voce.stato !== "da_iniziare" && <Stato stato={voce.stato} testo={STATI_LEZIONE[voce.stato]!} />}
+        </p>
+        <h1 style={{ marginBottom: "1.25rem" }}>{lezione.titolo}</h1>
+        {inCalendario && (
+          <p className="messaggio info" style={{ marginBottom: "1.25rem" }}>
+            Da seguire entro le 24:00 del {data(scadenzaFruizione(inCalendario.calendarizzatoIl, regole)!)}.
+          </p>
+        )}
+        {bloccata ? (
+          <p className="messaggio avviso">
+            {percorso.schedaDaConfermare ? (
+              <>
+                Per aprire le lezioni <Link href={`/corsi/${iscrizione.corso_id}/scheda`}>leggi la scheda del corso</Link> e conferma la presa visione.
+              </>
+            ) : (
+              "Per aprire questa lezione completa prima le precedenti."
+            )}
+          </p>
+        ) : (
+          <>
+            {attiva && (lezione.tipo === "contenuto" || lezione.tipo === "compito") && (
+              <SegnaleStudio key={lezione.id} lezioneId={lezione.id} confermaOgni={confermaOgni} trascorsi={trascorsi} />
+            )}
+            <Attivita trovata={trovata} allievo={{ id: sessione.id, nome: sessione.nome }} />
+          </>
+        )}
+        <div className="piede-lezione">
+          {precedente ? (
+            <Link href={`/lezioni/${precedente.id}`}>← {precedente.titolo}</Link>
+          ) : (
+            <Link href={`/corsi/${iscrizione.corso_id}`}>← Torna al corso</Link>
+          )}
+          {attiva && lezione.tipo === "contenuto" && voce.stato !== "completata" ? (
+            <Modulo azione={completa} invio={prossima ? "Ho finito, continua" : "Ho finito"} valori={{ lezioneId: lezione.id }} compatto />
+          ) : prossima ? (
+            <Link className={voce.stato === "completata" ? "pulsante" : ""} href={`/lezioni/${prossima.id}`}>
+              {prossima.titolo} →
+            </Link>
+          ) : (
+            <Link className="pulsante" href={`/corsi/${iscrizione.corso_id}`}>
+              Torna al corso
+            </Link>
+          )}
+        </div>
+      </article>
+
       <nav className="indice" aria-label="Lezioni del corso">
         <Link href={`/corsi/${iscrizione.corso_id}`}>← {iscrizione.corso}</Link>
         {percorso.moduli.map((m) => (
@@ -68,47 +121,6 @@ export default async function PaginaLezione({ params }: { params: Promise<{ lezi
           </div>
         ))}
       </nav>
-
-      <article className="foglio">
-        <p className="nota" style={{ display: "flex", gap: ".6rem", alignItems: "center", margin: "0 0 .4rem" }}>
-          <Icona nome={ICONE_LEZIONE[lezione.tipo]!} /> {TIPI_LEZIONE[lezione.tipo]} · {lezione.durata_minuti} min
-          {voce.stato !== "da_iniziare" && <Stato stato={voce.stato} testo={STATI_LEZIONE[voce.stato]!} />}
-        </p>
-        <h1 style={{ marginBottom: "1.25rem" }}>{lezione.titolo}</h1>
-        {inCalendario && (
-          <p className="messaggio info" style={{ marginBottom: "1.25rem" }}>
-            Da seguire entro le 24:00 del {data(scadenzaFruizione(inCalendario.calendarizzatoIl, regole)!)}.
-          </p>
-        )}
-        {bloccata ? (
-          <p className="messaggio avviso">Per aprire questa lezione completa prima le precedenti.</p>
-        ) : (
-          <>
-            {attiva && (lezione.tipo === "contenuto" || lezione.tipo === "compito") && (
-              <SegnaleStudio key={lezione.id} lezioneId={lezione.id} confermaOgni={confermaOgni} trascorsi={trascorsi} />
-            )}
-            <Attivita trovata={trovata} allievo={{ id: sessione.id, nome: sessione.nome }} />
-          </>
-        )}
-        <div className="piede-lezione">
-          {precedente ? (
-            <Link href={`/lezioni/${precedente.id}`}>← {precedente.titolo}</Link>
-          ) : (
-            <Link href={`/corsi/${iscrizione.corso_id}`}>← Torna al corso</Link>
-          )}
-          {attiva && lezione.tipo === "contenuto" && voce.stato !== "completata" ? (
-            <Modulo azione={completa} invio={prossima ? "Ho finito, continua" : "Ho finito"} valori={{ lezioneId: lezione.id }} compatto />
-          ) : prossima ? (
-            <Link className={voce.stato === "completata" ? "pulsante" : ""} href={`/lezioni/${prossima.id}`}>
-              {prossima.titolo} →
-            </Link>
-          ) : (
-            <Link className="pulsante" href={`/corsi/${iscrizione.corso_id}`}>
-              Torna al corso
-            </Link>
-          )}
-        </div>
-      </article>
     </div>
   );
 }

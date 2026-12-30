@@ -27,12 +27,19 @@ export async function riceviCommit(request: Request, tentativoId: string): Promi
 
 /** Registra l'avvio di uno SCO come prova di fruizione, con l'orario del server. */
 export async function registraAvvio(tentativoId: string, allievoId: string): Promise<boolean> {
-  const righe = await (await getDb()).query(
-    `INSERT INTO eventi_fruizione (allievo_id, edizione_id, tentativo_id, tipo)
-     SELECT t.allievo_id, t.edizione_id, t.id, 'avvio_sco' FROM tentativi_scorm t JOIN edizioni e ON e.id = t.edizione_id
-      WHERE t.id = $1 AND t.allievo_id = $2 AND e.stato = 'attiva'
-     RETURNING id`,
+  // Avvii ravvicinati contano una volta sola: la risposta resta positiva, il registro non cresce.
+  const [esito] = await (await getDb()).query<{ valido: boolean }>(
+    `WITH tentativo AS (
+       SELECT t.id, t.allievo_id, t.edizione_id FROM tentativi_scorm t JOIN edizioni e ON e.id = t.edizione_id
+         JOIN iscrizioni i ON i.edizione_id = t.edizione_id AND i.allievo_id = t.allievo_id AND i.chiusa_il IS NULL
+        WHERE t.id = $1 AND t.allievo_id = $2 AND e.stato = 'attiva'
+     ), nuovo AS (
+       INSERT INTO eventi_fruizione (allievo_id, edizione_id, tentativo_id, tipo)
+       SELECT allievo_id, edizione_id, id, 'avvio_sco' FROM tentativo
+        WHERE NOT EXISTS (SELECT 1 FROM eventi_fruizione WHERE tentativo_id = $1 AND tipo = 'avvio_sco' AND avvenuto_il > now() - interval '10 seconds')
+     )
+     SELECT EXISTS (SELECT 1 FROM tentativo) AS valido`,
     [tentativoId, allievoId],
   );
-  return righe.length > 0;
+  return esito!.valido;
 }

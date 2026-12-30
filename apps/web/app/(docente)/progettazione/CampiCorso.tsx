@@ -1,4 +1,5 @@
 import { Campo, Spunta } from "@/components/Pagina";
+import RegoleCorso from "@/components/RegoleCorso";
 import type { DatiCorso } from "@/lib/dominio";
 
 const TEMI = ["blu", "verde", "ambra", "corallo", "viola", "ardesia"];
@@ -33,19 +34,41 @@ export default function CampiCorso({ corso, breve }: { corso?: DatiCorso; breve?
         </Campo>
       </div>
       <Spunta nome="sequenziale" attiva={corso?.sequenziale ?? false} testo="Lezioni in ordine obbligato" aiuto="L'allievo apre una lezione solo dopo aver completato le precedenti obbligatorie." />
-      <Spunta
-        nome="verifica_con_frequenza"
-        attiva={corso?.verifica_con_frequenza ?? false}
-        testo="Verifica finale solo con la frequenza minima"
-        aiuto="Senza la frequenza richiesta l'allievo non può iniziarla. Obbligatorio per i corsi sulla sicurezza."
-      />
-      <Spunta
-        nome="presa_visione"
-        attiva={corso?.presa_visione ?? false}
-        testo="Chiedi la presa visione della scheda del corso"
-        aiuto="L'allievo conferma di aver letto obiettivi e programma. Obbligatorio per i corsi sulla sicurezza."
+      <RegoleCorso
+        iniziali={{
+          sicurezza_lavoro: corso?.sicurezza_lavoro ?? false,
+          verifica_con_frequenza: corso?.verifica_con_frequenza ?? false,
+          presa_visione: corso?.presa_visione ?? false,
+          modalita: corso?.modalita ?? "mista",
+        }}
       />
       <Spunta nome="regolamentato" attiva={corso?.regolamentato ?? false} testo="Percorso per una professione regolamentata" aiuto="Cambia le quote di formazione a distanza ammesse." />
+      {!breve && (
+        <details className="apribile" open={corso?.sicurezza_lavoro}>
+          <summary>Scheda progettuale</summary>
+          <p className="nota">Serve ai corsi sulla sicurezza. Gli altri elementi della scheda li compila Aula.</p>
+          <div className="campi">
+            <Campo nome="Responsabile del progetto formativo" aiuto="Firma il verbale della verifica finale.">
+              <input name="responsabile" defaultValue={corso?.progetto.responsabile} maxLength={200} />
+            </Campo>
+            <Campo nome="Tutor di contenuto" aiuto="Risponde ai dubbi sugli argomenti.">
+              <input name="tutor_contenuto" defaultValue={corso?.progetto.tutorContenuto} maxLength={200} />
+            </Campo>
+            <Campo nome="Tutor di processo" aiuto="Aiuta a usare la piattaforma.">
+              <input name="tutor_processo" defaultValue={corso?.progetto.tutorProcesso} maxLength={200} />
+            </Campo>
+            <Campo nome="Sviluppatore della piattaforma" aiuto="Prepara il corso su Aula e ne cura la parte tecnica.">
+              <input name="sviluppatore" defaultValue={corso?.progetto.sviluppatore} maxLength={200} />
+            </Campo>
+            <Campo nome="Autori dei contenuti" aiuto="Chi ha scritto le lezioni di ogni modulo, uno per riga." largo>
+              <textarea name="autori" defaultValue={corso?.progetto.autori} rows={3} maxLength={2000} />
+            </Campo>
+            <Campo nome="Requisiti di ingresso" aiuto="Titoli o competenze per iscriversi. Vuoto: nessuno." largo>
+              <textarea name="requisiti_ingresso" defaultValue={corso?.progetto.requisitiIngresso} rows={2} maxLength={1000} />
+            </Campo>
+          </div>
+        </details>
+      )}
     </div>
   );
   return (

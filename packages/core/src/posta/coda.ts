@@ -2,7 +2,7 @@
 // L'app web non ha bisogno della password del servizio: basta al worker.
 import type { Db } from "../../../db/src/client.ts";
 
-export type TipoPosta = "invito" | "conferma_email" | "notifica" | "sollecito";
+export type TipoPosta = "invito" | "conferma_email" | "notifica" | "sollecito" | "conferma_ordine" | "ricevuta_recesso";
 type Ambiente = Record<string, string | undefined>;
 
 export type ConfigPosta = {

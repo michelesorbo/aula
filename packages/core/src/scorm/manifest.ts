@@ -95,7 +95,9 @@ export function analizzaManifest(xml: string): ManifestScorm {
     const id = risorsa["@_identifier"];
     const href = risorsa["@_href"];
     if (tipo !== "sco" || typeof id !== "string" || typeof href !== "string") continue;
-    if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("/") || href.startsWith("\\")) {
+    // Niente altri siti, percorsi assoluti, risalite o caratteri di controllo: aprirebbe un'altra pagina nel lettore.
+    // eslint-disable-next-line no-control-regex
+    if (/^[a-z][a-z0-9+.-]*:|^[/\\]|(^|[/\\])\.\.([/\\]|$)|[\u0000-\u001f]/i.test(href)) {
       throw new Error(`SCO ${id}: href deve essere un percorso relativo nel pacchetto`);
     }
     sco.push({ id: testo(id), titolo: titoliPerRisorsa.get(id) ?? testo(id), href });

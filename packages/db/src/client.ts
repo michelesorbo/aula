@@ -41,11 +41,16 @@ const HOST_LOCALI = new Set(["", "localhost", "127.0.0.1", "::1", "[::1]"]);
  */
 export function verificaDestinazione(url: string, consentiti = process.env.AULA_DB_HOST_CONSENTITI): void {
   let host: string;
+  let parametri: URLSearchParams;
   try {
-    host = new URL(url).hostname.toLowerCase();
+    ({ hostname: host, searchParams: parametri } = new URL(url));
+    host = host.toLowerCase();
   } catch {
     throw new Error("DATABASE_URL non è un URL valido");
   }
+  // `pg` dà la precedenza a ?host=: il controllo guarderebbe un server e ci si collegherebbe a un altro.
+  // Resta ammessa la cartella di un socket locale (?host=/tmp).
+  if (parametri.has("hostaddr") || parametri.getAll("host").some((h) => !h.startsWith("/"))) throw new Error("DATABASE_URL: l'host va scritto prima del nome del database, non tra i parametri");
   const extra = (consentiti ?? "")
     .split(",")
     .map((voce) => voce.trim().toLowerCase())
@@ -80,9 +85,11 @@ function dbDaClient(client: Interrogabile): Db {
   return db;
 }
 
-function creaDbPostgres(url: string): Db {
+/** Apre un PostgreSQL preciso. Di solito si usa `getDb`: questo serve a chi ne apre un secondo, come la prova di ripristino. */
+export function apriPostgres(url: string, { tempoMassimoMs = 0 }: { tempoMassimoMs?: number } = {}): Db {
   verificaDestinazione(url);
-  const pool = new pg.Pool({ connectionString: url, max: 10 });
+  // Se il database non risponde è meglio un errore dopo un po' che pagine ferme per sempre.
+  const pool = new pg.Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 15_000, statement_timeout: tempoMassimoMs || undefined });
   pool.on("error", (errore) => console.error("[db] errore su una connessione inattiva:", errore.message));
   const base = dbDaClient(pool);
   return {
@@ -211,7 +218,11 @@ export function getDb(): Promise<Db> {
   const attuale = globale[CHIAVE];
   if (attuale && !url && process.env.NODE_ENV === "development") return aggiornaDbDemo(globale, attuale);
   if (!attuale) {
-    const creazione = url ? Promise.resolve().then(() => creaDbPostgres(url)) : creaDbDemo();
+    // Un server in esercizio senza database non deve partire con quello dimostrativo, che si perde a ogni riavvio.
+    const senzaDatabase = !url && process.env.NODE_ENV === "production" && process.env.AULA_ACCESSO_DEMO !== "1";
+    if (senzaDatabase) return Promise.reject(new Error("In produzione serve DATABASE_URL"));
+    // Il limite di tempo vale per le pagine: migrazioni, backup e report del worker possono durare di più.
+    const creazione = url ? Promise.resolve().then(() => apriPostgres(url, { tempoMassimoMs: process.env.NEXT_RUNTIME ? 30_000 : 0 })) : creaDbDemo();
     globale[CHIAVE] = creazione.catch((errore: unknown) => {
       delete globale[CHIAVE];
       throw errore;

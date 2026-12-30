@@ -14,7 +14,7 @@ export async function sollecitaAllievo(edizioneId: string, allievoId: string, at
     const [iscrizione] = await tx.query<{ corso: string; corso_id: string; stato: string }>(
       `SELECT c.titolo AS corso, c.id AS corso_id, e.stato
          FROM iscrizioni i JOIN edizioni e ON e.id = i.edizione_id JOIN corsi c ON c.id = e.corso_id
-        WHERE i.edizione_id = $1 AND i.allievo_id = $2 FOR UPDATE OF i`,
+        WHERE i.edizione_id = $1 AND i.allievo_id = $2 AND i.chiusa_il IS NULL FOR UPDATE OF i`,
       [edizioneId, allievoId],
     );
     if (!iscrizione) throw new ErroreUtente("L'allievo non è iscritto a questa edizione.");

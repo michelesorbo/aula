@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import {
-  avviaTentativo, completaLezione, confermaPresaVisione, consegnaCompito, DOMANDE_GRADIMENTO, ErroreUtente, getDb, inviaGradimento, inviaTentativo, notifica,
+  avviaTentativo, completaLezione, confermaPresaVisione, consegnaCompito, DOMANDE_GRADIMENTO, ErroreUtente, getDb, inviaGradimento, inviaTentativo, leggiTentativo, notifica,
 } from "@/lib/dominio";
 import { campo, tenta, uuid, type Esito } from "@/lib/modulo";
 import { iscrizioneAlCorso } from "@/lib/permessi";
@@ -40,8 +40,10 @@ export async function consegnaEsercizio(tentativoId: string, risposte: unknown):
   return tenta(async () => {
     const sessione = await richiediRuolo("allievo");
     const db = await getDb();
-    const stato = await inviaTentativo(uuid(tentativoId), sessione.id, risposte, db);
-    if (stato === "da_correggere") {
+    const prima = await leggiTentativo(uuid(tentativoId), db);
+    const stato = await inviaTentativo(tentativoId, sessione.id, risposte, db);
+    // Solo alla prima consegna: rimandarla non deve riempire di avvisi il docente.
+    if (stato === "da_correggere" && prima?.stato === "in_corso") {
       const [t] = await db.query<{ docente_id: string; titolo: string }>(
         `SELECT e.docente_id, l.titolo FROM tentativi_quiz t JOIN edizioni e ON e.id = t.edizione_id JOIN lezioni l ON l.quiz_id = t.quiz_id WHERE t.id = $1`,
         [tentativoId],

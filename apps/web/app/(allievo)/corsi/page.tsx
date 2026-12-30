@@ -41,9 +41,9 @@ export default async function Corsi() {
         {corsi.map((c) => (
           <article key={c.edizione_id} className={`scheda-corso tema-${c.tema}`}>
             <div {...copertina(c.copertina_id)}>
-              <h3>
+              <h2>
                 <Link href={`/corsi/${c.corso_id}`}>{c.corso}</Link>
-              </h3>
+              </h2>
             </div>
             <div className="corpo">
               <div>

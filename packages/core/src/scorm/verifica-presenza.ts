@@ -100,7 +100,7 @@ export type EsitoVerifica =
   | { esito: "mostrata"; id: string; secondiRimanenti: number }
   | { esito: "confermata"; inRitardo: boolean }
   | { esito: "mancata" }
-  /** Tentativo inesistente o di un altro allievo. */
+  /** Tentativo inesistente, di un altro allievo o di un'edizione non attiva. */
   | { esito: "non_trovato" }
   /** La regione dell'edizione non prevede il pop-up. */
   | { esito: "non_prevista" }
@@ -128,7 +128,8 @@ export async function registraVerificaPresenza(
     const [tentativo] = await tx.query<{ allievo_id: string; edizione_id: string; regione: string }>(
       `SELECT t.allievo_id, t.edizione_id, c.regione
          FROM tentativi_scorm t JOIN edizioni e ON e.id = t.edizione_id JOIN corsi c ON c.id = e.corso_id
-        WHERE t.id = $1 AND t.allievo_id = $2
+        WHERE t.id = $1 AND t.allievo_id = $2 AND e.stato = 'attiva'
+          AND NOT EXISTS (SELECT 1 FROM iscrizioni i WHERE i.edizione_id = t.edizione_id AND i.allievo_id = t.allievo_id AND i.chiusa_il IS NOT NULL)
           FOR UPDATE OF t`,
       [tentativoId, allievoId],
     );

@@ -1,0 +1,125 @@
+# Aula in esercizio su un server Linux: HTTPS, app, worker e PostgreSQL.
+# Istruzioni in docs/INSTALLAZIONE.md. Le variabili stanno in un file a parte,
+# da passare a ogni comando con --env-file (modello: installazione/variabili.example).
+#
+# Ogni servizio riceve solo le variabili che gli servono: l'app web, esposta a
+# internet, non conosce né il server di posta né le chiavi della copia fuori sede,
+# e non vede la cartella dei backup.
+name: aula-produzione
+
+x-aula: &aula
+  image: ${AULA_IMMAGINE:-aula:produzione}
+  build: .
+  init: true
+  pids_limit: 512
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: &log
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+x-comuni: &comuni
+  DATABASE_URL: ${DATABASE_URL:-postgres://aula:${POSTGRES_PASSWORD:?manca POSTGRES_PASSWORD}@postgres:5432/aula}
+  AULA_DB_HOST_CONSENTITI: ${AULA_DB_HOST_CONSENTITI:-postgres}
+  AULA_URL: https://${AULA_DOMINIO:?manca AULA_DOMINIO}
+  AULA_POSTA_MITTENTE: ${AULA_POSTA_MITTENTE:-}
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      AULA_DOMINIO: ${AULA_DOMINIO:?manca AULA_DOMINIO}
+      AULA_SCORM_DOMINIO: ${AULA_SCORM_DOMINIO:-}
+    ports:
+      - "${AULA_PORTA_HTTP:-80}:80"
+      - "${AULA_PORTA_HTTPS:-443}:443"
+      - "${AULA_PORTA_HTTPS:-443}:443/udp"
+    volumes:
+      - ./installazione/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-dati:/data
+      - caddy-config:/config
+    depends_on:
+      web: { condition: service_healthy }
+    logging: *log
+
+  # Nessuna porta pubblicata: ci arrivano solo gli altri servizi.
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: aula
+      POSTGRES_USER: aula
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - postgres-dati:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aula -d aula"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *log
+
+  # Applica le migrazioni e finisce: app e worker partono solo se riesce.
+  prepara:
+    <<: *aula
+    command: ["node", "packages/db/src/prepara.ts", "--senza-demo"]
+    environment: *comuni
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    <<: *aula
+    restart: unless-stopped
+    working_dir: /aula/apps/web
+    command: ["node", "/aula/node_modules/next/dist/bin/next", "start"]
+    environment:
+      <<: *comuni
+      AULA_SESSIONE_SEGRETO: ${AULA_SESSIONE_SEGRETO:?manca AULA_SESSIONE_SEGRETO}
+      AULA_SCORM_URL: ${AULA_SCORM_DOMINIO:+https://${AULA_SCORM_DOMINIO}}
+      AULA_PROXY_FIDATI: ${AULA_PROXY_FIDATI:-1}
+      BBB_URL: ${BBB_URL:-}
+      BBB_SECRET: ${BBB_SECRET:-}
+      BBB_WEBHOOK_URL: ${BBB_WEBHOOK_URL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+    volumes:
+      - aula-dati:/dati
+    # Se una richiesta fa crescere troppo la memoria riparte l'app, non si ferma il database.
+    mem_limit: ${AULA_MEMORIA_WEB:-1536m}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/accesso').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 8s
+      start_period: 30s
+      retries: 6
+    depends_on:
+      prepara: { condition: service_completed_successfully }
+
+  worker:
+    <<: *aula
+    restart: unless-stopped
+    # Lascia finire il job in corso prima di fermarsi.
+    stop_grace_period: 40s
+    environment:
+      <<: *comuni
+      AULA_SMTP_URL: ${AULA_SMTP_URL:-}
+      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:-}
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-}
+    volumes:
+      - aula-dati:/dati
+      - aula-backup:/backup
+    mem_limit: ${AULA_MEMORIA_WORKER:-1024m}
+    depends_on:
+      prepara: { condition: service_completed_successfully }
+
+volumes:
+  caddy-dati:
+  caddy-config:
+  postgres-dati:
+  aula-dati:
+  aula-backup:

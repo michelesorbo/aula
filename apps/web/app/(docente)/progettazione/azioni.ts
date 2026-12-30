@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import {
-  aggiornaCorso, creaCorso, creaLezione, creaModulo, duplicaCorso, eliminaLezione, eliminaModulo, ErroreUtente, getDb, impostaCopertina, leggiLezione, registraAudit, rinominaModulo,
+  aggiornaCorso, creaCorso, creaLezione, creaModulo, duplicaCorso, eliminaLezione, eliminaModulo, ErroreUtente, getDb, impostaCopertina, leggiLezione, cancellaCartellaPacchetto, registraAudit, rinominaModulo,
   salvaLezione, salvaQuiz, sposta, type DatiCorso, type DatiLezione, type ImpostazioniQuiz, type TipoLezione,
 } from "@/lib/dominio";
 import { cancellaFile } from "@/lib/archivio";
@@ -32,6 +32,15 @@ function datiCorso(dati: FormData): DatiCorso {
     soglia_frequenza: numero(dati, "soglia_frequenza", "Frequenza minima", 0, 100),
     verifica_con_frequenza: spunta(dati, "verifica_con_frequenza"),
     presa_visione: spunta(dati, "presa_visione"),
+    sicurezza_lavoro: spunta(dati, "sicurezza_lavoro"),
+    progetto: {
+      responsabile: campo(dati, "responsabile", 200),
+      tutorContenuto: campo(dati, "tutor_contenuto", 200),
+      tutorProcesso: campo(dati, "tutor_processo", 200),
+      sviluppatore: campo(dati, "sviluppatore", 200),
+      autori: campo(dati, "autori", 2000).replace(/\r\n/g, "\n"),
+      requisitiIngresso: campo(dati, "requisiti_ingresso", 1000).replace(/\r\n/g, "\n"),
+    },
   };
 }
 
@@ -46,7 +55,7 @@ export async function nuovoCorso(_precedente: Esito, dati: FormData): Promise<Es
 export async function modificaCorso(_precedente: Esito, dati: FormData): Promise<Esito> {
   return tenta(async () => {
     const { sessione, corso } = await richiediCorsoModificabile(campo(dati, "corsoId", 60));
-    await aggiornaCorso(corso.id, datiCorso(dati), sessione.id, await getDb());
+    await aggiornaCorso(corso.id, datiCorso(dati), sessione.id, await getDb(), { amministratore: sessione.ruolo === "amministratore" });
     return { ok: "Corso salvato." };
   });
 }
@@ -66,7 +75,7 @@ export async function cambiaStatoCorso(_precedente: Esito, dati: FormData): Prom
     const { sessione, corso } = await richiediCorsoModificabile(campo(dati, "corsoId", 60));
     const stato = scelta(dati, "stato", ["bozza", "pubblicato", "archiviato"]);
     const { id, ...attuale } = corso;
-    await aggiornaCorso(id, { ...attuale, stato }, sessione.id, await getDb());
+    await aggiornaCorso(id, { ...attuale, stato }, sessione.id, await getDb(), { amministratore: sessione.ruolo === "amministratore" });
     return { ok: stato === "pubblicato" ? "Corso pubblicato." : "Stato aggiornato." };
   });
 }
@@ -207,20 +216,22 @@ export async function lezioneDaPacchetto(_precedente: Esito, dati: FormData): Pr
   });
 }
 
-/** Toglie un pacchetto mai usato. I file restano su disco: può usarli una copia del corso. */
+/** Toglie un pacchetto mai usato. I file si cancellano se non servono a una copia del corso. */
 export async function eliminaPacchetto(_precedente: Esito, dati: FormData): Promise<Esito> {
   return tenta(async () => {
     const { sessione, corso } = await richiediCorsoModificabile(campo(dati, "corsoId", 60));
     const db = await getDb();
     const pacchettoId = campo(dati, "pacchettoId", 60);
-    const tolti = await db.query(
+    const tolti = await db.query<{ cartella: string }>(
       `DELETE FROM pacchetti_scorm p WHERE p.id = $1 AND p.corso_id = $2
           AND NOT EXISTS (SELECT 1 FROM lezioni l WHERE l.pacchetto_id = p.id)
-          AND NOT EXISTS (SELECT 1 FROM tentativi_scorm t WHERE t.pacchetto_id = p.id) RETURNING id`,
+          AND NOT EXISTS (SELECT 1 FROM tentativi_scorm t WHERE t.pacchetto_id = p.id) RETURNING cartella`,
       [pacchettoId, corso.id],
     );
     if (tolti.length === 0) throw new ErroreUtente("Il pacchetto è in uso: non si può eliminare.");
     await registraAudit(db, sessione.id, "elimina_pacchetto_scorm", { corsoId: corso.id, pacchettoId });
+    const { cartella } = tolti[0]!;
+    if ((await db.query("SELECT 1 FROM pacchetti_scorm WHERE cartella = $1", [cartella])).length === 0) await cancellaCartellaPacchetto(cartella);
     return { ok: "Pacchetto eliminato." };
   });
 }

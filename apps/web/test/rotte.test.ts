@@ -2,6 +2,9 @@
 import "./finti/registra.ts";
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { imposta, leggiCookie, Rinvio } from "./finti/next.ts";
 import type { Db } from "../../../packages/db/src/client.ts";
 
@@ -18,11 +21,16 @@ const { POST: commitEsterno } = await import("../app/scorm-esterno/[gettone]/com
 const { POST: avvioEsterno } = await import("../app/scorm-esterno/[gettone]/avvio/route.ts");
 const { GET: registroPdf } = await import("../app/(docente)/edizioni/[edizioneId]/registro/pdf/route.ts");
 const { GET: verbalePdf } = await import("../app/(docente)/edizioni/[edizioneId]/verbale/route.ts");
+const { POST: caricaFile } = await import("../app/api/file/route.ts");
 const { GET: esporta } = await import("../app/api/esporta/[tipo]/route.ts");
 const { mandaPromemoria } = await import("../app/(docente)/edizioni/azioni.ts");
 const { nuovoUtente, cambiaStato } = await import("../app/(amministrazione)/amministrazione/azioni.ts");
 const { impostaPassword } = await import("../app/invito/[token]/azioni.ts");
 const { accedi } = await import("../app/accesso/azioni.ts");
+const { ordina, pagaSimulato, recedi, registraRecesso, respingi, rimborsa, annotaDocumento } = await import("../app/ordini/azioni.ts");
+const { iscrizioneAlCorso, trovaEdizione } = await import("../lib/permessi.ts");
+const { metodiPagamento } = await import("../lib/vendite.ts");
+const { leggiImpostazioni } = await import("../lib/dominio.ts");
 
 let db: Db;
 let tentativo: string;
@@ -76,6 +84,7 @@ test("commit SCORM in Aula: solo dell'allievo a cui appartiene il tentativo", as
   assert.equal((await invia(cmi("completed"))).status, 401);
   await entraCome("ALL-0001");
   assert.equal((await commit(richiesta("http://localhost:3000/x", {}), p({ tentativoId: "x" }))).status, 404);
+  await db.query("UPDATE tentativi_scorm SET stato = 'non_iniziato' WHERE id = $1", [tentativo]);
   assert.deepEqual(await (await invia(cmi("incomplete"))).json(), { result: true, errorCode: 0 });
   assert.equal(await stato(), "in_corso");
   assert.deepEqual(await (await invia({ altro: 1 })).json(), { result: false, errorCode: 101 });
@@ -149,6 +158,40 @@ test("origine separata: niente senza permesso, dall'indirizzo di Aula o con l'ac
   assert.equal(await risposta(await permesso()), 200);
 });
 
+test("caricamenti: fuori da proxy.ts ma con gli stessi controlli, e un file arrivato a metà si rifiuta", async () => {
+  const cartella = await mkdtemp(path.join(tmpdir(), "aula-file-"));
+  process.env.CARTELLA_FILE = cartella;
+  try {
+    await entraCome("DOC-0001");
+    const invia = async (altre: Record<string, string>, url = "http://localhost:3000/api/file?corso=CRS-DEMO-001") => {
+      const esito = await caricaFile(new Request(url, { method: "POST", body: "prova", headers: { host: new URL(url).host, "x-nome-file": "nota.txt", ...altre } }));
+      return [esito.status, ((await esito.json()) as { errore?: string }).errore];
+    };
+    assert.deepEqual(await invia({ "sec-fetch-site": "same-origin", "content-length": "5" }), [200, undefined]);
+    assert.deepEqual(await invia({ "sec-fetch-site": "same-site" }), [400, "Richiesta non ammessa."]);
+    assert.deepEqual(await invia({ "content-length": "9000" }), [400, "Il file non è arrivato intero: riprova."]);
+    separa();
+    assert.deepEqual(await invia({}, "http://127.0.0.1:3000/api/file?corso=CRS-DEMO-001"), [400, "Richiesta non ammessa."]);
+    assert.deepEqual(await readdir(path.join(cartella, "in-arrivo")), []);
+  } finally {
+    delete process.env.CARTELLA_FILE;
+    await rm(cartella, { recursive: true, force: true });
+  }
+});
+
+test("ogni route che riceve file è esclusa da proxy.ts, che la taglierebbe a 10 MB", async () => {
+  const web = path.resolve(import.meta.dirname, "..");
+  const [, matcher] = /matcher: "(.+)"/.exec(await readFile(path.join(web, "proxy.ts"), "utf8"))!;
+  const passa = (percorso: string) => new RegExp(`^${matcher}$`).test(percorso);
+  const riceventi: string[] = [];
+  for (const file of await readdir(path.join(web, "app"), { recursive: true })) {
+    if (file.endsWith("route.ts") && /\b(salvaFile|scaricaCorpo)\(/.test(await readFile(path.join(web, "app", file), "utf8"))) riceventi.push(`/${path.dirname(file)}`);
+  }
+  assert.deepEqual(riceventi.sort(), ["/api/file", "/api/scorm/importa"]);
+  assert.deepEqual(riceventi.filter(passa), []);
+  for (const pagina of ["/", "/pannello", "/api/file/altro", "/file/x", "/api/scorm/genera", "/scorm-esterno/x/lettore"]) assert.equal(passa(pagina), true, pagina);
+});
+
 test("PDF ed esportazioni: solo per le proprie edizioni", async () => {
   const pdf = (route: typeof registroPdf | typeof verbalePdf, edizioneId = "EDZ-DEMO-001-A") => route(richiesta("http://localhost:3000/x"), p({ edizioneId }));
   await assert.rejects(async () => pdf(registroPdf), (e) => e instanceof Rinvio && e.verso === "/accesso");
@@ -191,4 +234,64 @@ test("invito e accesso: password scelta con il link, poi si entra; niente rinvii
   imposta.azzera();
   assert.match((await accedi(null, modulo({ email: "accesso@example.test", password: "sbagliata sbagliata" })))!.errore!, /non corrette/);
   await assert.rejects(accedi(null, modulo({ email: "accesso@example.test", password, torna: "https://male.example" })), (e) => e instanceof Rinvio && e.verso === "/pannello");
+});
+
+test("ordine e recesso: solo di chi ha comprato, poi l'accesso si chiude ovunque; il CSV ha i dati per la fattura", async () => {
+  const compra = await creaUtente("allievo", { nome: "Rosa Recede", email: "rosa@example.test" }, "AMM-DEMO", db);
+  await db.query("INSERT INTO consensi (utente_id, documento, versione) VALUES ($1, 'privacy', 1), ($1, 'condizioni', 1)", [compra]);
+  const dati = {
+    edizioneId: "EDZ-DEMO-001-B", metodo: "online", importoVisto: "4900", condizioniViste: "1", recessoVisto: "1", accetto: "on", tipoCliente: "persona", intestatario: "Rosa Recede",
+    codiceFiscale: "RCDRSO00A00Z000X", indirizzo: "Via Inventata 1", cap: "00000", comune: "Città Inventata", provincia: "XX",
+  };
+  await entraCome(compra);
+  assert.match((await ordina(null, modulo(dati)))!.errore!, /chiedere di iniziare subito/);
+  const verso = await ordina(null, modulo({ ...dati, avvioAnticipato: "on" })).then(() => "", (e: unknown) => (e instanceof Rinvio ? e.verso : Promise.reject(e)));
+  const ordineId = verso.split("/").pop()!;
+  assert.match(ordineId, /^ORD-/);
+  assert.equal((await pagaSimulato(null, modulo({ ordineId })))!.ok, "Pagamento riuscito.");
+  const io = { id: compra, nome: "Rosa Recede", ruolo: "allievo" as const, ambitoRegione: null } as Parameters<typeof trovaEdizione>[0];
+  assert.ok(await iscrizioneAlCorso(compra, "CRS-DEMO-001"));
+  const [t] = await db.query<{ id: string }>("INSERT INTO tentativi_scorm (pacchetto_id, allievo_id, edizione_id) VALUES ('PKG-DEMO-001', $1, 'EDZ-DEMO-001-B') RETURNING id", [compra]);
+  const invia = () => commit(richiesta("http://localhost:3000/x", cmi("incomplete")), p({ tentativoId: t!.id }));
+  assert.equal((await invia()).status, 200);
+
+  await entraCome("ALL-0001");
+  assert.match((await recedi(null, modulo({ ordineId, nome: "Ada" })))!.errore!, /non trovato/, "l'ordine è di un'altra persona");
+  assert.ok(await iscrizioneAlCorso(compra, "CRS-DEMO-001"));
+  for (const riservata of [registraRecesso, respingi, rimborsa, annotaDocumento]) {
+    await assert.rejects(riservata(null, modulo({ ordineId, nome: "Ada", motivo: "x", ricevutoIl: "2026-12-30", tipo: "fattura" })), Rinvio, "solo la segreteria");
+  }
+
+  await entraCome(compra);
+  await assert.rejects(recedi(null, modulo({ ordineId, nome: "Rosa Recede" })), (e: unknown) => e instanceof Rinvio && e.verso === `/ordini/${ordineId}`);
+  assert.equal(await iscrizioneAlCorso(compra, "CRS-DEMO-001"), null);
+  assert.equal(await trovaEdizione(io, "EDZ-DEMO-001-B"), null);
+  assert.equal((await invia()).status, 404, "una lezione rimasta aperta non registra più nulla");
+
+  await entraCome("AMM-DEMO");
+  assert.match((await annotaDocumento(null, modulo({ ordineId, tipo: "fattura", numero: "7", data: "2026-12-01" })))!.ok!, /Salvato/);
+  const righe = (await (await esporta(richiesta("http://localhost:3000/api/esporta/ordini?stato=recesso"), p({ tipo: "ordini" }))).text()).trim().split("\r\n");
+  assert.equal(righe.length, 2);
+  const riga = Object.fromEntries(righe[0]!.replace("\uFEFF", "").split(";").map((nome, i) => [nome, righe[1]!.split(";")[i]]));
+  assert.deepEqual(
+    [riga["Cliente"], riga["Codice fiscale"], riga["CAP"], riga["Aliquota"], riga["Bollo"], riga["Fattura"], riga["Data fattura"]],
+    ["Persona", "RCDRSO00A00Z000X", "00000", "22", "NO", "7", "2026-12-01"],
+  );
+  assert.match(riga["Imponibile"]!, /40,16/);
+  assert.match((await rimborsa(null, modulo({ ordineId, motivo: "Recesso", somma: "45,00" })))!.ok!, /Rimborso registrato/);
+});
+
+test("fuori dalla demo non si vende con le condizioni di esempio", async () => {
+  const imp = await leggiImpostazioni(db);
+  const pronte = { ...imp, condizioniVendita: { versione: 2, testo: "Condizioni dell'ente." } };
+  assert.ok(metodiPagamento(imp).includes("bonifico"), "nella demo si può provare tutto");
+  const { NODE_ENV: prima } = process.env;
+  Object.assign(process.env, { NODE_ENV: "production" });
+  try {
+    assert.deepEqual(metodiPagamento(imp), []);
+    assert.deepEqual(metodiPagamento(pronte), ["bonifico"]);
+  } finally {
+    if (prima === undefined) Reflect.deleteProperty(process.env, "NODE_ENV");
+    else Object.assign(process.env, { NODE_ENV: prima });
+  }
 });

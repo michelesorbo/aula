@@ -50,6 +50,7 @@ type Testata = { formato: typeof FORMATO_BACKUP; creatoIl: string; origine: { mo
 type Blocco = { tabella: string; righe: unknown[]; testo: string };
 /** Tutte le sequenze, anche quelle non legate a una colonna: i numeri di attestati e ordini. */
 type Coda = { sequenze: Record<string, { valore: string; usata: boolean }>; totali: Record<string, number> };
+export type VoceBackup = Testata | Blocco | Coda;
 
 export function cartellaBackup(): string {
   return path.resolve(radiceProgetto(), process.env.AULA_CARTELLA_BACKUP || ".aula/backup");
@@ -117,6 +118,8 @@ type DaCopiare = { file: Array<{ percorso: string }>; pacchetti: Array<{ id: str
 
 /** Le righe del backup, una alla volta. `tx` è una transazione di sola lettura già aperta. */
 async function* esporta(tx: Db, testata: Omit<Testata, "migrazioni">, totali: Record<string, number>): AsyncGenerator<string> {
+  // Le date si scrivono sempre in UTC: due backup degli stessi dati sono uguali su ogni server.
+  await tx.esegui("SET LOCAL TIME ZONE 'UTC'");
   const migrazioni = (await tx.query<{ nome: string }>("SELECT nome FROM schema_migrazioni ORDER BY nome")).map((m) => m.nome);
   yield `${JSON.stringify({ ...testata, migrazioni } satisfies Testata)}\n`;
   const nomi = (tipo: "r" | "S") =>
@@ -146,6 +149,12 @@ async function* esporta(tx: Db, testata: Omit<Testata, "migrazioni">, totali: Re
     sequenze[nome] = riga!;
   }
   yield `${JSON.stringify({ sequenze, totali } satisfies Coda)}\n`;
+}
+
+/** Il contenuto di un database come lo darebbe `leggiBackup`, senza passare da un file. `tx` è una transazione già aperta. */
+export async function* leggiDatabase(tx: Db): AsyncGenerator<VoceBackup> {
+  const testata = { formato: FORMATO_BACKUP, creatoIl: "", origine: { modalita: tx.modalita, host: null } } as const;
+  for await (const riga of esporta(tx, testata, {})) yield JSON.parse(riga) as VoceBackup;
 }
 
 const esiste = (percorso: string) => stat(percorso).then(() => true, () => false);
@@ -254,14 +263,14 @@ async function* righeDi(file: string): AsyncGenerator<string> {
 }
 
 /** Legge un backup un blocco alla volta: prima la testata, poi le tabelle, infine sequenze e totali. */
-export async function* leggiBackup(file: string): AsyncGenerator<Testata | Blocco | Coda> {
+export async function* leggiBackup(file: string): AsyncGenerator<VoceBackup> {
   let prima = true;
   let ultima: Partial<Testata & Blocco & Coda> | undefined;
   for await (const riga of righeDi(file)) {
     ultima = JSON.parse(riga) as Partial<Testata & Blocco & Coda>;
     if (prima && ultima.formato !== FORMATO_BACKUP) throw new Error(`Il file non è un backup di Aula nel formato ${FORMATO_BACKUP}`);
     prima = false;
-    yield (ultima.tabella ? { ...ultima, testo: riga } : ultima) as Testata | Blocco | Coda;
+    yield (ultima.tabella ? { ...ultima, testo: riga } : ultima) as VoceBackup;
   }
   if (!ultima?.totali) throw new Error("Il file di backup è incompleto: manca la parte finale");
 }

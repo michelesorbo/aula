@@ -10,6 +10,10 @@ export type StatoTentativo = "non_iniziato" | "in_corso" | "completato" | "super
 
 // suspend_data: 4.096 caratteri in SCORM 1.2, 64.000 in SCORM 2004.
 const DIMENSIONE_MASSIMA_CMI = 96 * 1024;
+// I commit si sommano: senza un tetto al totale, chiavi sempre nuove gonfierebbero il database.
+const DIMENSIONE_MASSIMA_TENTATIVO = 2 * DIMENSIONE_MASSIMA_CMI;
+// Salvataggi più ravvicinati di così lasciano una sola prova di fruizione.
+const SECONDI_TRA_PROVE = 10;
 
 const oggetto = (v: unknown): Record<string, unknown> | undefined =>
   v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
@@ -53,6 +57,15 @@ function numero(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** Il punteggio finisce nel registro: fuori da 0-100 non vuol dire niente. */
+const percentuale = (n: number | null): number | null => (n !== null && n >= 0 && n <= 100 ? n : null);
+
+/**
+ * Un esito non torna indietro: un pacchetto riaperto non cancella un test già superato. Tra
+ * completato e non superato si passa in entrambi i sensi: chi ripete può riuscirci.
+ */
+const AVANZAMENTO: Record<StatoTentativo, number> = { non_iniziato: 0, in_corso: 1, completato: 2, non_superato: 2, superato: 3 };
+
 /** Stato e punteggio del tentativo, per SCORM 1.2 e 2004. */
 export function statoDaCmi(cmi: Cmi): { stato: StatoTentativo; punteggio: number | null } {
   const core = oggetto(cmi.core);
@@ -66,7 +79,7 @@ export function statoDaCmi(cmi: Cmi): { stato: StatoTentativo; punteggio: number
       browsed: "in_corso",
       "not attempted": "non_iniziato",
     };
-    return { stato: stato[testo(core.lesson_status)] ?? "in_corso", punteggio: numero(oggetto(core.score)?.raw) };
+    return { stato: stato[testo(core.lesson_status)] ?? "in_corso", punteggio: percentuale(numero(oggetto(core.score)?.raw)) };
   }
   // SCORM 2004
   const successo = testo(cmi.success_status);
@@ -83,7 +96,7 @@ export function statoDaCmi(cmi: Cmi): { stato: StatoTentativo; punteggio: number
           : completamento === "not attempted"
             ? "non_iniziato"
             : "in_corso";
-  return { stato, punteggio: numero(punteggio?.raw) ?? (scalato === null ? null : scalato * 100) };
+  return { stato, punteggio: percentuale(numero(punteggio?.raw)) ?? percentuale(scalato === null ? null : scalato * 100) };
 }
 
 export class TentativoNonTrovatoError extends Error {
@@ -104,27 +117,37 @@ export async function salvaCommitScorm(
   db?: Db,
 ): Promise<{ stato: StatoTentativo; punteggio: number | null }> {
   const conn = db ?? (await getDb());
-  const { stato, punteggio } = statoDaCmi(cmi);
+  const dichiarato = statoDaCmi(cmi);
   const json = JSON.stringify(cmi);
   if (json.length > DIMENSIONE_MASSIMA_CMI) throw new Error("Dati CMI troppo grandi");
 
   return conn.transazione(async (tx) => {
-    const [precedente] = await tx.query<{ stato: StatoTentativo; allievo_id: string; edizione_id: string; pacchetto_id: string }>(
-      "SELECT stato, allievo_id, edizione_id, pacchetto_id FROM tentativi_scorm WHERE id = $1 FOR UPDATE",
+    const [precedente] = await tx.query<{ stato: StatoTentativo; punteggio: number | null; allievo_id: string; edizione_id: string; pacchetto_id: string }>(
+      "SELECT stato, punteggio::float8 AS punteggio, allievo_id, edizione_id, pacchetto_id FROM tentativi_scorm WHERE id = $1 FOR UPDATE",
       [tentativoId],
     );
     if (!precedente) throw new TentativoNonTrovatoError(tentativoId);
 
-    await tx.query(
+    const stato = AVANZAMENTO[dichiarato.stato] >= AVANZAMENTO[precedente.stato] ? dichiarato.stato : precedente.stato;
+    let punteggio = stato === dichiarato.stato ? dichiarato.punteggio : precedente.punteggio;
+    if (stato === precedente.stato) {
+      punteggio ??= precedente.punteggio;
+      // Di un test superato resta il voto migliore.
+      if (stato === "superato" && precedente.punteggio !== null) punteggio = Math.max(punteggio!, precedente.punteggio);
+    }
+    const [salvato] = await tx.query<{ dimensione: number }>(
       `UPDATE tentativi_scorm
           SET cmi = cmi || $2::jsonb, stato = $3, punteggio = $4, aggiornato_il = now()
-        WHERE id = $1`,
+        WHERE id = $1 RETURNING length(cmi::text) AS dimensione`,
       [tentativoId, json, stato, punteggio],
     );
+    if (salvato!.dimensione > DIMENSIONE_MASSIMA_TENTATIVO) throw new Error("Dati CMI troppo grandi");
     await tx.query(
       `INSERT INTO eventi_fruizione (allievo_id, edizione_id, tentativo_id, tipo, dettagli)
-       VALUES ($1, $2, $3, 'commit_scorm', $4::jsonb)`,
-      [precedente.allievo_id, precedente.edizione_id, tentativoId, JSON.stringify({ stato, punteggio })],
+       SELECT $1, $2, $3, 'commit_scorm', $4::jsonb
+        WHERE $5 OR NOT EXISTS (SELECT 1 FROM eventi_fruizione
+                                 WHERE tentativo_id = $3 AND tipo = 'commit_scorm' AND avvenuto_il > now() - make_interval(secs => $6))`,
+      [precedente.allievo_id, precedente.edizione_id, tentativoId, JSON.stringify({ stato, punteggio }), stato !== precedente.stato, SECONDI_TRA_PROVE],
     );
     const esito = stato === "superato" || stato === "non_superato";
     const giaValutato = precedente.stato === "superato" || precedente.stato === "non_superato";

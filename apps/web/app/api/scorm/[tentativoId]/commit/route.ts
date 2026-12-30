@@ -12,7 +12,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ ten
   if (!FORMATO_UUID.test(tentativoId)) return esitoCommit(false, 404);
 
   const [tentativo] = await (await getDb()).query<{ allievo_id: string }>(
-    "SELECT t.allievo_id FROM tentativi_scorm t JOIN edizioni e ON e.id = t.edizione_id WHERE t.id = $1 AND e.stato = 'attiva'",
+    `SELECT t.allievo_id FROM tentativi_scorm t JOIN edizioni e ON e.id = t.edizione_id
+       JOIN iscrizioni i ON i.edizione_id = t.edizione_id AND i.allievo_id = t.allievo_id AND i.chiusa_il IS NULL WHERE t.id = $1 AND e.stato = 'attiva'`,
     [tentativoId],
   );
   // Stessa risposta per "non esiste", "corso finito" e "non è tuo": non si rivela quali tentativi esistono.

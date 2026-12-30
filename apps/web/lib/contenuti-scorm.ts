@@ -1,11 +1,10 @@
 // Serve i file dei pacchetti SCORM estratti. Il percorso nell'URL è input non
 // fidato: passa da `percorsoSicuro` e dal controllo sul percorso reale (niente
 // collegamenti simbolici che escono dalla cartella del pacchetto).
-import { createReadStream } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { Readable } from "node:stream";
 import { percorsoSicuro, radiceProgetto } from "@/lib/dominio";
+import { flussoFile } from "@/lib/flusso";
 
 const TIPI: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -24,6 +23,7 @@ const TIPI: Record<string, string> = {
   ".mp3": "audio/mpeg",
   ".mp4": "video/mp4",
   ".webm": "video/webm",
+  ".vtt": "text/vtt; charset=utf-8",
   ".woff": "font/woff",
   ".woff2": "font/woff2",
   ".pdf": "application/pdf",
@@ -62,16 +62,20 @@ export const FORMATO_CODICE_PACCHETTO = /^PKG-[A-Z0-9-]{1,40}$/;
 
 export async function servi(cartella: string, percorso: string[], modo: ModoContenuto): Promise<Response> {
   let file: string;
+  let dimensione: number;
   try {
     const base = await realpath(path.resolve(radiceProgetto(), cartella));
     file = await realpath(percorsoSicuro(base, percorso.join("/")));
     if (!file.startsWith(base + path.sep)) return nonTrovato();
-    if (!(await stat(file)).isFile()) return nonTrovato();
+    const info = await stat(file);
+    if (!info.isFile()) return nonTrovato();
+    dimensione = info.size;
   } catch {
     return nonTrovato();
   }
-  return new Response(Readable.toWeb(createReadStream(file)) as ReadableStream, {
+  return new Response(flussoFile(file, 0, dimensione - 1), {
     headers: {
+      "Content-Length": String(dimensione),
       "Content-Type": TIPI[path.extname(file).toLowerCase()] ?? "application/octet-stream",
       "Content-Security-Policy": csp(modo),
       "X-Content-Type-Options": "nosniff",

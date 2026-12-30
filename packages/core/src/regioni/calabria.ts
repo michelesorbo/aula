@@ -1,7 +1,8 @@
 import type { RegoleRegione } from "./tipi.ts";
 
-// DGR n. 133 del 28.3.2022, Allegato 2. Da validare: il "20%" citato nel testo,
-// la conservazione dei dati (non trovata) e le linee guida 2026 non lette.
+// DGR n. 133 del 28.3.2022, Allegato 2. Da validare (docs/VALIDAZIONE-REGIONI.md):
+// se vale ancora dopo la L.R. 51/2025 (D1), il 40% trattato come massimo (D4), blocco
+// e pausa automatica (D6), quota dei non regolamentati (D8), conservazione (D23).
 export const regoleCalabria: RegoleRegione = {
   regione: "Calabria",
   stato: "bozza da validare",

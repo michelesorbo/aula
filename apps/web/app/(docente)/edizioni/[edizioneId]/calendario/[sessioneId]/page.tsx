@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import Modulo from "@/components/Modulo";
 import { Stato, Titolo } from "@/components/Pagina";
+import Tabella from "@/components/Tabella";
 import { getDb } from "@/lib/dominio";
 import { dataIso, giornoEsteso, ora, oraIso } from "@/lib/formato";
 import { ingressoAperto, trovaSessioneLive } from "@/lib/letture";
@@ -71,35 +72,33 @@ export default async function GestioneLezione({ params }: { params: Promise<{ ed
               <strong>Dopo l&apos;invio non si possono modificare.</strong>
             </p>
             <Modulo azione={appello} invio="Registra le presenze" valori={{ sessioneId: s.id, data: dataIso(s.inizio_previsto) }} conferma="Registrare le presenze? Non si potranno modificare.">
-              <div className="tabella">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Presente</th>
-                      <th>Entrata</th>
-                      <th>Uscita</th>
+              <Tabella nome="Appello">
+                <thead>
+                  <tr>
+                    <th>Presente</th>
+                    <th>Entrata</th>
+                    <th>Uscita</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {senzaPresenze.map((a) => (
+                    <tr key={a.id}>
+                      <td>
+                        <label className="spunta">
+                          <input type="checkbox" name={`presente-${a.id}`} />
+                          <span>{a.nome}</span>
+                        </label>
+                      </td>
+                      <td>
+                        <input type="time" name={`ingresso-${a.id}`} aria-label={`Entrata di ${a.nome}`} defaultValue={oraIso(s.inizio_previsto)} />
+                      </td>
+                      <td>
+                        <input type="time" name={`uscita-${a.id}`} aria-label={`Uscita di ${a.nome}`} defaultValue={oraIso(fine)} />
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {senzaPresenze.map((a) => (
-                      <tr key={a.id}>
-                        <td>
-                          <label className="spunta">
-                            <input type="checkbox" name={`presente-${a.id}`} />
-                            <span>{a.nome}</span>
-                          </label>
-                        </td>
-                        <td>
-                          <input type="time" name={`ingresso-${a.id}`} aria-label={`Entrata di ${a.nome}`} defaultValue={oraIso(s.inizio_previsto)} />
-                        </td>
-                        <td>
-                          <input type="time" name={`uscita-${a.id}`} aria-label={`Uscita di ${a.nome}`} defaultValue={oraIso(fine)} />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </tbody>
+              </Tabella>
             </Modulo>
           </section>
         )}
@@ -109,28 +108,26 @@ export default async function GestioneLezione({ params }: { params: Promise<{ ed
           {presenze.length === 0 ? (
             <p>Nessuna presenza registrata.</p>
           ) : (
-            <div className="tabella">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Persona</th>
-                    <th>Evento</th>
-                    <th>Ora</th>
-                    <th>Origine</th>
+            <Tabella nome="Presenze registrate">
+              <thead>
+                <tr>
+                  <th>Persona</th>
+                  <th>Evento</th>
+                  <th>Ora</th>
+                  <th>Origine</th>
+                </tr>
+              </thead>
+              <tbody>
+                {presenze.map((p, i) => (
+                  <tr key={i}>
+                    <td>{p.nome ?? p.utente_esterno_id}</td>
+                    <td>{p.tipo === "ingresso" ? "Entrata" : "Uscita"}</td>
+                    <td>{ora(p.avvenuto_il)}</td>
+                    <td className="nota">{ORIGINI[p.origine] ?? p.origine}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {presenze.map((p, i) => (
-                    <tr key={i}>
-                      <td>{p.nome ?? p.utente_esterno_id}</td>
-                      <td>{p.tipo === "ingresso" ? "Entrata" : "Uscita"}</td>
-                      <td>{ora(p.avvenuto_il)}</td>
-                      <td className="nota">{ORIGINI[p.origine] ?? p.origine}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </Tabella>
           )}
         </section>
 

@@ -24,6 +24,7 @@ export {
   totaliReport,
   type RigaReportFrequenza,
 } from "../../../packages/core/src/frequenza/report.ts";
+export { entroIlLimite } from "../../../packages/core/src/identita/limiti.ts";
 export * from "../../../packages/core/src/identita/utenti.ts";
 export { indirizzoDimostrativo, leggiConfigPosta, postaAttiva, riepilogoPosta } from "../../../packages/core/src/posta/coda.ts";
 export { sollecitaAllievo } from "../../../packages/core/src/posta/solleciti.ts";
@@ -33,12 +34,16 @@ export * from "../../../packages/core/src/registro.ts";
 export { cmiPerAvvio, type VersioneScorm } from "../../../packages/core/src/scorm/avvio.ts";
 export { estraiCmi, salvaCommitScorm, TentativoNonTrovatoError } from "../../../packages/core/src/scorm/commit.ts";
 export { generaPacchettoScorm, type PaginaScorm } from "../../../packages/core/src/scorm/genera.ts";
-export { importaPacchettoScorm } from "../../../packages/core/src/scorm/importa.ts";
+export { cancellaCartellaPacchetto, importaPacchettoScorm } from "../../../packages/core/src/scorm/importa.ts";
 export {
   AZIONI_VERIFICA, impostazioniVerifica, registraVerificaPresenza, secondiSenzaConferma, verificaAperta, type AzioneVerifica, type EsitoVerifica, type ImpostazioniVerifica,
 } from "../../../packages/core/src/scorm/verifica-presenza.ts";
 export { percorsoSicuro, type ScoScorm } from "../../../packages/core/src/scorm/manifest.ts";
 export { costruisciPromptTutor } from "../../../packages/core/src/tutor/prompt.ts";
 export * from "../../../packages/core/src/vendite/catalogo.ts";
+export * from "../../../packages/core/src/vendite/fattura.ts";
 export * from "../../../packages/core/src/vendite/ordini.ts";
+export * from "../../../packages/core/src/vendite/recesso.ts";
 export * from "../../../packages/core/src/vendite/stripe.ts";
+export * from "../../../packages/core/src/vendite/termini.ts";
+export * from "../../../packages/core/src/vendite/testi.ts";

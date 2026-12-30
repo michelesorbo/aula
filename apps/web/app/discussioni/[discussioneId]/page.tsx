@@ -7,7 +7,10 @@ import { richiediDiscussione } from "@/lib/letture";
 import { richiediRuolo } from "@/lib/sessione";
 import { cambiaChiusura, rispondi } from "../azioni";
 
-export const metadata: Metadata = { title: "Discussione" };
+export async function generateMetadata({ params }: { params: Promise<{ discussioneId: string }> }): Promise<Metadata> {
+  const sessione = await richiediRuolo("allievo", "docente", "amministratore", "ispettore");
+  return { title: (await richiediDiscussione(sessione, (await params).discussioneId)).titolo };
+}
 
 export default async function PaginaDiscussione({ params }: { params: Promise<{ discussioneId: string }> }) {
   const sessione = await richiediRuolo("allievo", "docente", "amministratore", "ispettore");

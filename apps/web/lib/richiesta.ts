@@ -1,4 +1,4 @@
-// Indirizzo di chi fa la richiesta: serve solo a limitare i tentativi ripetuti.
+// Da dove arriva una richiesta e con quale indirizzo Aula si presenta fuori.
 import { headers } from "next/headers";
 
 /**
@@ -13,3 +13,10 @@ export function indirizzoDa(catena: string | null, proxy: string | undefined = p
 }
 
 export const indirizzoClient = async (): Promise<string> => indirizzoDa((await headers()).get("x-forwarded-for"));
+
+/**
+ * Indirizzo completo di una pagina di Aula, da dare ad altri servizi. Dietro il proxy
+ * `request.url` è quello interno (localhost:3000): vale solo se manca AULA_URL.
+ */
+export const indirizzoPubblico = (percorso: string, request: Request, base: string | undefined = process.env.AULA_URL): string =>
+  new URL(percorso, base || request.url).toString();

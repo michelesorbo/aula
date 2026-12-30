@@ -2,20 +2,22 @@
 // Il tipo lo decide il server dall'estensione, mai il browser. Niente SVG o
 // HTML: potrebbero eseguire codice nell'origine di Aula.
 import { randomUUID } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
+import { createWriteStream } from "node:fs";
 import { mkdir, open, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import type { ReadableStream as FlussoWeb } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
-import { cartellaFile, ErroreUtente, getDb, tipoImmagine } from "@/lib/dominio";
+import { cartellaFile, entroIlLimite, ErroreUtente, getDb, tipoImmagine } from "@/lib/dominio";
+import { flussoFile } from "@/lib/flusso";
 import { peso } from "@/lib/formato";
+import { leggiOrigineScorm, origineAmmessa, percorsoAmmesso } from "@/lib/origine-scorm";
 import type { UsoFile } from "@/lib/permessi";
 
 export const TIPI_FILE: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
   mp3: "audio/mpeg", m4a: "audio/mp4", ogg: "audio/ogg", wav: "audio/wav",
-  mp4: "video/mp4", webm: "video/webm",
+  mp4: "video/mp4", webm: "video/webm", vtt: "text/vtt; charset=utf-8",
   pdf: "application/pdf", txt: "text/plain; charset=utf-8", csv: "text/csv; charset=utf-8",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -31,6 +33,11 @@ export const MASSIMO_SCORM = 200 * 1024 * 1024;
 
 /** Scrive il corpo della richiesta in un file temporaneo, fermandosi oltre il limite. */
 export async function scaricaCorpo(request: Request, massimo: number): Promise<{ percorso: string; dimensione: number }> {
+  // proxy.ts salta i caricamenti: i suoi controlli si ripetono qui.
+  const { headers } = request;
+  if (!origineAmmessa(request.method, headers.get("sec-fetch-site")) || !percorsoAmmesso(headers.get("host"), new URL(request.url).pathname, leggiOrigineScorm().config)) {
+    throw new ErroreUtente("Richiesta non ammessa.");
+  }
   if (!request.body) throw new ErroreUtente("File mancante.");
   const cartella = path.join(cartellaFile(), "in-arrivo");
   await mkdir(cartella, { recursive: true });
@@ -45,6 +52,9 @@ export async function scaricaCorpo(request: Request, massimo: number): Promise<{
   try {
     await pipeline(Readable.fromWeb(request.body as FlussoWeb), limite, createWriteStream(percorso, { flags: "wx" }));
     if (dimensione === 0) throw new ErroreUtente("Il file è vuoto.");
+    // Un file tagliato lungo la strada non deve passare per buono.
+    const attesa = headers.get("content-length");
+    if (attesa !== null && Number(attesa) !== dimensione) throw new ErroreUtente("Il file non è arrivato intero: riprova.");
     return { percorso, dimensione };
   } catch (errore) {
     await rm(percorso, { force: true });
@@ -106,6 +116,25 @@ export async function salvaFile(
   return { id, nome, url: `/file/${id}` };
 }
 
+const FILE_IN_SOSPESO = 10;
+const CARICAMENTI_ORA = 30;
+
+/**
+ * Un allievo può tenere pochi file caricati e non ancora consegnati: altrimenti da
+ * solo riempirebbe il disco, dove stanno anche il database e i backup. Quelli
+ * dimenticati li toglie il worker dopo un giorno (jobs/pulizia.ts).
+ */
+export async function controllaSpazioConsegne(allievoId: string): Promise<void> {
+  const db = await getDb();
+  const [sospesi] = await db.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM file_caricati f WHERE f.caricato_da = $1 AND f.uso = 'consegna'
+        AND f.creato_il > now() - interval '2 days' AND NOT EXISTS (SELECT 1 FROM consegne c WHERE c.file_id = f.id)`,
+    [allievoId],
+  );
+  if (sospesi!.n >= FILE_IN_SOSPESO) throw new ErroreUtente("Hai già caricato molti file senza consegnarli: consegna il compito, o riprova domani.");
+  if (!(await entroIlLimite("(caricamento)", allievoId, { massimo: CARICAMENTI_ORA, minuti: 60 }, db))) throw new ErroreUtente("Troppi caricamenti: riprova tra un'ora.");
+}
+
 /** Cancella dal disco un file già tolto dal database. */
 export const cancellaFile = (percorso: string) => rm(path.join(/* turbopackIgnore: true */ cartellaFile(), path.basename(percorso)), { force: true });
 
@@ -139,7 +168,7 @@ export async function inviaContenuto(request: Request, file: { nome: string; tip
     intestazioni["Content-Range"] = `bytes ${inizio}-${fine}/${dimensione}`;
   }
   intestazioni["Content-Length"] = String(fine - inizio + 1);
-  return new Response(Readable.toWeb(createReadStream(percorso, { start: inizio, end: fine })) as ReadableStream, {
+  return new Response(flussoFile(percorso, inizio, fine), {
     status: intestazioni["Content-Range"] ? 206 : 200,
     headers: intestazioni,
   });

@@ -88,6 +88,7 @@ export default async function PaginaCorso({ params, searchParams }: { params: Pr
       {corso!.presa_visione && !schedaLetta && (
         <p className="messaggio info" style={{ marginBottom: "1rem" }}>
           Prima di cominciare <Link href={`${base}/scheda`}>leggi la scheda del corso</Link> e conferma la presa visione.
+          {percorso.schedaDaConfermare && " Le lezioni online si aprono subito dopo."}
         </p>
       )}
 
@@ -107,7 +108,7 @@ export default async function PaginaCorso({ params, searchParams }: { params: Pr
           <div>
             {avvisi.map((a) => (
               <section key={a.id} className="scheda" style={{ marginBottom: "1rem" }}>
-                <h3>{a.titolo}</h3>
+                <h2 className="minore">{a.titolo}</h2>
                 <p style={{ whiteSpace: "pre-wrap" }}>{a.testo}</p>
                 <p className="nota">
                   {a.autore}, {data(a.pubblicato_il)}
@@ -135,7 +136,7 @@ export default async function PaginaCorso({ params, searchParams }: { params: Pr
                         {attuale && "Sei qui · "}
                         {TIPI_LEZIONE[l.tipo]} · {l.durata_minuti} min{!l.obbligatoria && " · facoltativa"}
                         {l.voto !== null && ` · voto ${Math.round(l.voto)}/100`}
-                        {l.stato === "bloccata" && " · prima completa le lezioni precedenti"}
+                        {l.stato === "bloccata" && (percorso.schedaDaConfermare ? " · prima conferma la scheda del corso" : " · prima completa le lezioni precedenti")}
                       </small>
                     );
                     return (

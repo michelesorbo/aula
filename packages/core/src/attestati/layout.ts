@@ -83,9 +83,10 @@ const CONTENUTI_MINIMI: ReadonlyArray<[nome: string, chiavi: readonly string[]]>
   ["codice di verifica", ["codice_verifica"]],
 ];
 
-const SEGNAPOSTO = /\{\{\s*([^{}]*?)\s*\}\}/g;
+// Gli spazi si tolgono dopo: cercarli qui renderebbe lentissimo un testo fatto apposta.
+const SEGNAPOSTO = /\{\{([^{}]*)\}\}/g;
 export const segnaposto = (chiave: string) => `{{${chiave}}}`;
-const chiaviNelTesto = (testo: string) => [...testo.matchAll(SEGNAPOSTO)].map((m) => m[1]!);
+const chiaviNelTesto = (testo: string) => [...testo.matchAll(SEGNAPOSTO)].map((m) => m[1]!.trim());
 
 export function chiaviUsate(disegno: Disegno): Set<string> {
   return new Set(disegno.elementi.flatMap((e) => (e.tipo === "testo" ? chiaviNelTesto(e.testo) : [])));
@@ -102,7 +103,7 @@ export function componiTesto(testo: string, valori: Readonly<Record<string, stri
   return testo.split("\n").flatMap((riga) => {
     const chiavi = chiaviNelTesto(riga);
     if (chiavi.length > 0 && chiavi.every((c) => !valori[c])) return [];
-    return [riga.replace(SEGNAPOSTO, (_, c: string) => valori[c] ?? "")];
+    return [riga.replace(SEGNAPOSTO, (_, c: string) => valori[c.trim()] ?? "")];
   });
 }
 

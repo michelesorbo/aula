@@ -40,7 +40,7 @@ export type Trasporto = {
 };
 
 /** Servizio di posta indicato da AULA_SMTP_URL: smtps://utente:password@host:465 oppure smtp://utente:password@host:587. */
-export function trasportoSmtp(indirizzo: string): Trasporto {
+export function trasportoSmtp(indirizzo: string): Trasporto & { verifica: () => Promise<void> } {
   let url: URL;
   try {
     url = new URL(indirizzo);
@@ -59,16 +59,26 @@ export function trasportoSmtp(indirizzo: string): Trasporto {
     disableFileAccess: true,
     disableUrlAccess: true,
   });
+  // Solo i codici: il testo del server può ripetere indirizzi o credenziali.
+  const traduci = (errore: unknown): ErroreInvio => {
+    const { code, responseCode, command } = errore as ErroreSmtp;
+    return new ErroreInvio([code, responseCode, command].filter(Boolean).join(" ") || "errore del servizio di posta", destinatarioRifiutato(errore as ErroreSmtp));
+  };
   return {
     locale,
+    /** Si collega e accede, senza spedire. */
+    async verifica() {
+      try {
+        await posta.verify();
+      } catch (errore) {
+        throw traduci(errore);
+      }
+    },
     async invia({ a, ente, oggetto, testo }, { mittente }) {
       try {
         await posta.sendMail({ from: { name: ente, address: mittente }, to: { name: a.nome, address: a.email }, subject: oggetto, text: testo });
       } catch (errore) {
-        const { code, responseCode } = errore as ErroreSmtp;
-        // Solo i codici: il testo del server può ripetere indirizzi o credenziali.
-        const motivo = [code, responseCode].filter(Boolean).join(" ") || "errore del servizio di posta";
-        throw new ErroreInvio(motivo, destinatarioRifiutato(errore as ErroreSmtp));
+        throw traduci(errore);
       }
     },
   };

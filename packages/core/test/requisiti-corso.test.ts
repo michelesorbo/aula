@@ -1,12 +1,13 @@
 // Regole attivate corso per corso: frequenza per la verifica finale (ASR-03),
-// verbale (ASR-06), presa visione (ASR-08), date delle attività online (CAM-06).
+// verbale (ASR-06), presa visione (ASR-08), corsi sulla sicurezza, date delle attività online (CAM-06).
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { requisitiAttestato } from "../src/attestati/attestati.ts";
-import { duplicaCorso, leggiCorso } from "../src/didattica/corsi.ts";
+import { aggiornaCorso, creaCorso, duplicaCorso, leggiCorso, PROGETTO_VUOTO } from "../src/didattica/corsi.ts";
+import { percorsoAllievo } from "../src/didattica/progressi.ts";
 import { salvaCalendarioAsincrono } from "../src/didattica/edizioni.ts";
 import { avviaTentativo, inviaTentativo, leggiTentativo } from "../src/didattica/quiz.ts";
-import { confermaPresaVisione, presaVisione, schedaCorso } from "../src/didattica/scheda-corso.ts";
+import { confermaPresaVisione, mancanzeProgetto, presaVisione, schedaCorso } from "../src/didattica/scheda-corso.ts";
 import { accessoVerificaFinale, verbaleVerifica } from "../src/didattica/verifica-finale.ts";
 import { calendarioAsincrono } from "../src/formazione/consultazioni.ts";
 import { conservazioneMinima, regoleRegione } from "../src/regioni/index.ts";
@@ -67,7 +68,7 @@ test("verbale: tutti gli iscritti, con il tentativo che vale", async () => {
 
   const verbale = (await verbaleVerifica(ED1, db))!;
   assert.equal(verbale.prove.length, 1);
-  assert.equal(verbale.prove[0]!.domande, 5);
+  assert.equal(verbale.prove[0]!.online!.domande, 5);
   assert.equal(verbale.prove[0]!.righe.length, (await db.query("SELECT 1 FROM iscrizioni WHERE edizione_id = $1", [ED1])).length);
 });
 
@@ -159,4 +160,87 @@ test("conservazione dei report: mesi dalla fine del corso, e nessuna cancellazio
   await db.query("INSERT INTO report_frequenza (edizione_id, allievo_id, minuti_totali, righe) VALUES ($1, $2, 0, '[]')", [ED1, ADA]);
   await assert.rejects(db.query("DELETE FROM report_frequenza"), /sola aggiunta/);
   await assert.rejects(db.query("UPDATE report_frequenza SET minuti_totali = 999"), /sola aggiunta/);
+});
+
+// --- Corsi sulla sicurezza sul lavoro (Accordo 59/CSR) ---
+
+const sicurezza = async (dati: Record<string, unknown> = {}) => {
+  const { id: _id, copertina_id: _copertina, ...corso } = (await leggiCorso("CRS-DEMO-001", db))!;
+  return { ...corso, soglia_frequenza: 90, verifica_con_frequenza: false, presa_visione: false, sicurezza_lavoro: true, ...dati };
+};
+
+test("corso sulla sicurezza: le regole dell'Accordo si accendono da sole e non si spengono", async () => {
+  const regole = async (id: string) => {
+    const c = (await leggiCorso(id, db))!;
+    return [c.soglia_frequenza, c.verifica_con_frequenza, c.presa_visione];
+  };
+  const id = await creaCorso(await sicurezza({ modalita: "mista" }), "AMM-DEMO", db);
+  assert.deepEqual(await regole(id), [90, true, true]);
+  await aggiornaCorso(id, await sicurezza({ modalita: "e-learning", soglia_frequenza: 95 }), "AMM-DEMO", db, { amministratore: true });
+  assert.deepEqual(await regole(id), [95, true, true]);
+  // La scheda progettuale con presa visione riguarda l'e-learning.
+  assert.deepEqual(await regole(await creaCorso(await sicurezza({ modalita: "presenza" }), "AMM-DEMO", db)), [90, true, false]);
+
+  await assert.rejects(creaCorso(await sicurezza({ soglia_frequenza: 89 }), "AMM-DEMO", db), /almeno il 90%/);
+  for (const cambio of ["soglia_frequenza = 80", "verifica_con_frequenza = false", "presa_visione = false"]) {
+    await assert.rejects(db.query(`UPDATE corsi SET ${cambio} WHERE id = $1`, [id]), /corsi_regole_sicurezza/);
+  }
+  // A edizioni avviate non decide il docente di una classe.
+  await assert.rejects(aggiornaCorso("CRS-DEMO-001", await sicurezza(), "DOC-0001", db, { amministratore: false }), /solo un amministratore .*corso sulla sicurezza sul lavoro/);
+  assert.equal((await leggiCorso(await duplicaCorso(id, "AMM-DEMO", db), db))!.sicurezza_lavoro, true);
+});
+
+test("corso sulla sicurezza: le lezioni si aprono dopo la presa visione, con la scheda progettuale completa", async () => {
+  const [allievo] = await db.query<{ allievo_id: string }>("SELECT allievo_id FROM iscrizioni WHERE edizione_id = $1 ORDER BY allievo_id LIMIT 1", [ED1]);
+  const chi = allievo!.allievo_id;
+  const percorso = () => percorsoAllievo("CRS-DEMO-001", ED1, chi, db);
+  const daFare = async () => (await percorso()).moduli.flatMap((m) => m.lezioni).filter((l) => l.stato !== "completata");
+  assert.equal((await percorso()).schedaDaConfermare, false);
+  assert.deepEqual((await schedaCorso(ED1, db))!.progettuale, []);
+
+  const progetto = { ...PROGETTO_VUOTO, responsabile: "Rita Inventata", tutorContenuto: "Tullio Finto", autori: "Elena Modello: moduli 1 e 2" };
+  await aggiornaCorso("CRS-DEMO-001", await sicurezza({ modalita: "mista", progetto }), "AMM-DEMO", db, { amministratore: true });
+  assert.deepEqual(mancanzeProgetto((await leggiCorso("CRS-DEMO-001", db))!), ["tutor di processo", "sviluppatore della piattaforma"]);
+
+  assert.equal((await percorso()).schedaDaConfermare, true);
+  assert.equal((await percorso()).prossima, null);
+  assert.ok((await daFare()).length > 0 && (await daFare()).every((l) => l.stato === "bloccata"));
+  // Ciò che era già completato resta completato.
+  assert.equal((await percorso()).completate, (await percorsoAllievo("CRS-DEMO-001", ED1, chi, db)).completate);
+
+  await confermaPresaVisione(ED1, chi, db);
+  assert.equal((await percorso()).schedaDaConfermare, false);
+  assert.ok((await daFare()).every((l) => l.stato !== "bloccata"));
+
+  const [letta] = await db.query<{ scheda: { progettuale: Array<{ voce: string; testo: string }> } }>("SELECT scheda FROM prese_visione WHERE edizione_id = $1 AND allievo_id = $2", [ED1, chi]);
+  const testo = letta!.scheda.progettuale.map((v) => `${v.voce}: ${v.testo}`).join("\n");
+  for (const atteso of ["e-learning asincrono", "Rita Inventata", "Tutor di processo: da indicare", "Elena Modello", "browser aggiornato", "password personali", "Requisiti di ingresso: Nessuno", "tempo di studio", "dal 16/11/2026 al 18/12/2026", "Verifica finale online: 5 domande, si supera con 70 su 100", "almeno il 90% di frequenza"]) {
+    assert.ok(testo.includes(atteso), `nella scheda manca "${atteso}"\n${testo}`);
+  }
+});
+
+test("verbale di un corso sulla sicurezza: ammessi, risposte esatte, responsabile, prova fuori da Aula", async () => {
+  // Continua dal test precedente: CRS-DEMO-001 è un corso sulla sicurezza.
+  const verbale = (await verbaleVerifica(ED1, db))!;
+  assert.deepEqual([verbale.edizione.sicurezzaLavoro, verbale.edizione.responsabile, verbale.edizione.modalita], [true, "Rita Inventata", "mista"]);
+  assert.deepEqual(verbale.moduli.map((m) => [m.titolo, m.minuti]), [["Riconoscere le minacce", 25], ["Proteggere gli account", 70]]);
+  const righe = verbale.prove[0]!.righe;
+  // Ada ha svolto la prova, quindi era stata ammessa; gli altri sono sotto il 90%.
+  assert.deepEqual(righe.filter((r) => r.ammesso).map((r) => r.allievo.id), [ADA]);
+  assert.ok(righe.length > 1);
+
+  await db.query(
+    `INSERT INTO tentativi_quiz (quiz_id, allievo_id, edizione_id, numero, stato, domande, correzioni, soglia, punteggio, inviato_il)
+     VALUES ($1, 'ALL-0002', $2, 1, 'superato', '[{}, {}, {}]', '{"a": {"quota": 1}, "b": {"quota": 0.5}, "c": {"quota": 1}}', 70, 80, '2026-12-10 10:00+01')`,
+    [VERIFICA, ED1],
+  );
+  assert.deepEqual((await verbaleVerifica(ED1, db))!.prove[0]!.righe.find((r) => r.allievo.id === "ALL-0002")!.esatte, { numero: 2, domande: 3 });
+
+  // Senza verifica online il verbale c'è lo stesso: gli esiti si scrivono a mano.
+  assert.equal(await verbaleVerifica(ED2, db), null);
+  await db.query("UPDATE corsi SET sicurezza_lavoro = true, verifica_con_frequenza = true, presa_visione = true WHERE id = 'CRS-DEMO-002'");
+  const aMano = (await verbaleVerifica(ED2, db))!;
+  assert.equal(aMano.prove.length, 1);
+  assert.equal(aMano.prove[0]!.online, null);
+  assert.ok(aMano.prove[0]!.righe.every((r) => r.ammesso === r.frequenzaRaggiunta && r.esito === "non_svolta"));
 });

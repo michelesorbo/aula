@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import PulsanteStampa from "@/components/PulsanteStampa";
 import QuoteFad from "@/components/QuoteFad";
+import Tabella from "@/components/Tabella";
 import TabellaFrequenza from "@/components/TabellaFrequenza";
 import { getDb, registroEdizione } from "@/lib/dominio";
 import { data, dataIso, dataOra, giornoEsteso, minuti, ora, STATI_TENTATIVO, TIPI_LEZIONE } from "@/lib/formato";
@@ -60,34 +61,32 @@ export default async function Registro({ params }: { params: Promise<{ edizioneI
         {sessioni.length === 0 ? (
           <p>Nessuna lezione in aula o in diretta.</p>
         ) : (
-          <div className="tabella">
-            <table>
-              <thead>
-                <tr>
-                  <th>Lezione</th>
-                  <th>Giorno</th>
-                  <th>Orario</th>
-                  <th>Dove</th>
-                  <th>Stato</th>
+          <Tabella nome="Calendario delle lezioni">
+            <thead>
+              <tr>
+                <th>Lezione</th>
+                <th>Giorno</th>
+                <th>Orario</th>
+                <th>Dove</th>
+                <th>Stato</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sessioni.map((s) => (
+                <tr key={s.id}>
+                  <td>{s.titolo}</td>
+                  <td>
+                    {giornoEsteso(s.inizio_previsto)} {dataIso(s.inizio_previsto).slice(0, 4)}
+                  </td>
+                  <td>
+                    {ora(s.inizio_previsto)}–{ora(s.fine_prevista)}
+                  </td>
+                  <td>{s.modalita === "presenza" ? `In presenza${s.luogo ? `, ${s.luogo}` : ""}` : s.piattaforma || "Videoconferenza"}</td>
+                  <td>{s.chiusa_il ? "Conclusa" : "Non conclusa"}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {sessioni.map((s) => (
-                  <tr key={s.id}>
-                    <td>{s.titolo}</td>
-                    <td>
-                      {giornoEsteso(s.inizio_previsto)} {dataIso(s.inizio_previsto).slice(0, 4)}
-                    </td>
-                    <td>
-                      {ora(s.inizio_previsto)}–{ora(s.fine_prevista)}
-                    </td>
-                    <td>{s.modalita === "presenza" ? `In presenza${s.luogo ? `, ${s.luogo}` : ""}` : s.piattaforma || "Videoconferenza"}</td>
-                    <td>{s.chiusa_il ? "Conclusa" : "Non conclusa"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </Tabella>
         )}
         <QuoteFad {...fad} />
       </section>

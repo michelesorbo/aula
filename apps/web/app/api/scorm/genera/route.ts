@@ -8,8 +8,11 @@ import * as z from "zod/v4";
 import { cartellaFile, ErroreUtente, generaPacchettoScorm, getDb, importaPacchettoScorm, leggiLezione, leggiQuiz, registraAudit, type PaginaScorm } from "@/lib/dominio";
 import { rispondi } from "@/lib/archivio";
 import { fileUsati } from "@/lib/didattica";
+import { peso } from "@/lib/formato";
 import { puoModificareCorso, trovaFile } from "@/lib/permessi";
 import { leggiSessione } from "@/lib/sessione";
+
+const MASSIMO_FILE = 200 * 1024 * 1024;
 
 const Richiesta = z.object({
   corsoId: z.string().max(60),
@@ -41,10 +44,14 @@ export async function POST(request: Request): Promise<Response> {
       }
     }
     const usati = [...new Set(pagine.flatMap((p) => (p.tipo === "contenuto" ? fileUsati(p.blocchi) : [])))];
+    const trovati = (await Promise.all(usati.map((id) => trovaFile(sessione, id)))).filter((f) => f !== null);
+    // Il pacchetto si costruisce in memoria: senza un tetto, un corso con molti video la esaurirebbe.
+    if (trovati.reduce((s, f) => s + f.dimensione, 0) > MASSIMO_FILE) {
+      throw new ErroreUtente(`Le lezioni scelte usano più di ${peso(MASSIMO_FILE)} di file: scegline meno, o metti i video su YouTube o Vimeo.`);
+    }
     const file = [];
-    for (const id of usati) {
-      const f = await trovaFile(sessione, id);
-      if (f) file.push({ id, nome: f.nome, contenuto: await readFile(path.join(cartellaFile(), path.basename(f.percorso))) });
+    for (const f of trovati) {
+      file.push({ id: f.id, nome: f.nome, contenuto: await readFile(path.join(cartellaFile(), path.basename(f.percorso))) });
     }
 
     const pacchettoId = `PKG-${randomBytes(4).toString("hex").toUpperCase()}`;
@@ -61,6 +68,7 @@ export async function POST(request: Request): Promise<Response> {
       return new Response(new Uint8Array(generato.zip), {
         headers: {
           "Content-Type": "application/zip",
+          "Cache-Control": "no-store",
           "Content-Disposition": `attachment; filename="${nome}-scorm-${r.versione}.zip"`,
           "X-Domande-Escluse": String(generato.domandeEscluse),
         },

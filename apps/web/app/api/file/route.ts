@@ -4,10 +4,11 @@
 // per quelli di tutti, solo l'amministratore.
 // ?lezione=<id>: consegna di un allievo per un compito.
 import { getDb, impostaCopertina } from "@/lib/dominio";
-import { cancellaFile, rispondi, salvaFile } from "@/lib/archivio";
-import { iscrizioneAlCorso, puoModificareCorso } from "@/lib/permessi";
+import { cancellaFile, controllaSpazioConsegne, rispondi, salvaFile } from "@/lib/archivio";
+import { puoModificareCorso } from "@/lib/permessi";
 import { uuid } from "@/lib/modulo";
 import { leggiSessione } from "@/lib/sessione";
+import { trovaLezione } from "@/lib/studio";
 
 const vietato = (messaggio: string, status = 403) => Response.json({ errore: messaggio }, { status });
 
@@ -39,13 +40,11 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json(await salvaFile(request, { uso: "logo", corsoId: corso, utenteId: sessione.id }));
     }
 
-    const lezioneId = uuid(parametri.get("lezione"));
-    const db = await getDb();
-    const [lezione] = await db.query<{ corso_id: string }>(
-      "SELECT m.corso_id FROM lezioni l JOIN moduli m ON m.id = l.modulo_id WHERE l.id = $1 AND l.tipo = 'compito' AND l.pubblicata",
-      [lezioneId],
-    );
-    if (sessione.ruolo !== "allievo" || !lezione || !(await iscrizioneAlCorso(sessione.id, lezione.corso_id))) return vietato("Compito non trovato.", 404);
+    if (sessione.ruolo !== "allievo") return vietato("Compito non trovato.", 404);
+    const trovata = await trovaLezione(sessione, uuid(parametri.get("lezione")));
+    if (trovata?.lezione.tipo !== "compito") return vietato("Compito non trovato.", 404);
+    if (!trovata.attiva) return vietato("Questo compito non si può consegnare adesso.");
+    await controllaSpazioConsegne(sessione.id);
     return Response.json(await salvaFile(request, { uso: "consegna", corsoId: null, utenteId: sessione.id }));
   });
 }

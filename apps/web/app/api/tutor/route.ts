@@ -8,10 +8,12 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import * as z from "zod/v4";
-import { costruisciPromptTutor, generaReportFrequenza, statoAllievo, totaliReport } from "@/lib/dominio";
+import { consensiMancanti, costruisciPromptTutor, entroIlLimite, generaReportFrequenza, getDb, statoAllievo, totaliReport } from "@/lib/dominio";
 import { leggiSessione } from "@/lib/sessione";
 
 const MODELLO = "claude-opus-5-5";
+// Ogni domanda costa all'ente: bastano per studiare, non per farne un altro uso.
+const LIMITI = [{ massimo: 20, minuti: 60 }, { massimo: 60, minuti: 24 * 60 }] as const;
 
 const errore = (messaggio: string, status: number) => Response.json({ errore: messaggio }, { status });
 
@@ -31,9 +33,16 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const allievoId = sessione.id;
+  const db = await getDb();
+  if ((await consensiMancanti(allievoId, db)).length > 0) return errore("Prima accetta l'informativa e le condizioni.", 403);
   const stato = await statoAllievo(allievoId);
   const iscrizione = stato?.iscrizioni.find((i) => i.corsoId === corsoId) ?? stato?.iscrizioni[0];
   if (!stato || !iscrizione) return errore("Nessuna iscrizione attiva", 403);
+
+  for (const limite of LIMITI) {
+    const azione = `(tutor in ${limite.minuti} minuti)` as const;
+    if (!(await entroIlLimite(azione, allievoId, limite, db))) return errore(`Hai fatto molte domande: riprova ${limite.minuti > 60 ? "domani" : "tra un'ora"}, o scrivi al docente.`, 429);
+  }
 
   const mioStato = betaZodTool({
     name: "mio_stato",
@@ -56,7 +65,7 @@ export async function POST(request: Request): Promise<Response> {
     const client = new Anthropic();
     const risposta = await client.beta.messages.toolRunner({
       model: MODELLO,
-      max_tokens: 16000,
+      max_tokens: 4000,
       max_iterations: 5,
       thread: false,
       // Domande brevi su dati già pronti: basta poco ragionamento.

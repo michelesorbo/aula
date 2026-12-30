@@ -125,11 +125,15 @@ export default function Navigazione({ voci, nome, ruolo, uscita }: { voci: Voce[
                 )}
               </Link>
             )}
-            <Link href="/profilo" className="profilo" aria-label={`Profilo di ${nome}`}>
+            <Link href="/profilo" className="profilo">
               <span className="faccia" aria-hidden="true">
                 {iniziali(nome)}
               </span>
-              <span>
+              {/* Sugli schermi stretti nome e ruolo non si vedono: il link si chiama comunque così. */}
+              <span className="solo-lettori">
+                Profilo di {nome}, {NOMI_RUOLO[ruolo]}
+              </span>
+              <span aria-hidden="true">
                 {nome}
                 <small>{NOMI_RUOLO[ruolo]}</small>
               </span>

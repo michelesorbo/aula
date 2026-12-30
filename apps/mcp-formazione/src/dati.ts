@@ -20,5 +20,5 @@ export { generaReportFrequenza, totaliReport } from "../../../packages/core/src/
 export type { Regione } from "../../../packages/core/src/regioni/tipi.ts";
 
 /** Formati degli identificativi: i parametri li sceglie il modello, si validano sempre. */
-export const FORMATO_ALLIEVO = /^ALL-\d{4}$/;
+export const FORMATO_ALLIEVO = /^ALL-\d{4,8}$/;
 export const FORMATO_EDIZIONE = /^EDZ-[A-Z0-9-]{1,40}$/;

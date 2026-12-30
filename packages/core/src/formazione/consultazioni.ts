@@ -166,7 +166,7 @@ export async function allieviInattivi(
   const conn = db ?? (await getDb());
   const giorni = opzioni.giorni ?? 7;
   const righe = await conn.query<RigaIscrizione>(
-    `${SQL_ISCRIZIONI} WHERE e.stato = 'attiva' AND ($1::text IS NULL OR e.id = $1) ORDER BY a.id, e.id`,
+    `${SQL_ISCRIZIONI} WHERE e.stato = 'attiva' AND i.chiusa_il IS NULL AND ($1::text IS NULL OR e.id = $1) ORDER BY a.id, e.id`,
     [opzioni.edizioneId ?? null],
   );
 

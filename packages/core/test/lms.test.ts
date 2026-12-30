@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { creaDbDemo, type Db } from "../../db/src/client.ts";
 import { emettiAttestato, inviaGradimento, requisitiAttestato, revocaAttestato, risultatiGradimento, verificaAttestato } from "../src/attestati/attestati.ts";
-import { bloccoInHtml, testoInHtml, validaBlocchi, videoIncorporabile } from "../src/didattica/blocchi.ts";
+import { bloccoInHtml, fileUsati, haAlternativa, sottotitoliInVtt, testoInHtml, validaBlocchi, videoIncorporabile } from "../src/didattica/blocchi.ts";
 import { creaCorso, creaLezione, duplicaCorso, eliminaLezione, leggiCorso, leggiQuiz, salvaLezione, salvaQuiz, sposta, strutturaCorso } from "../src/didattica/corsi.ts";
 import { avvisiVerificaFinale, correggi, domandaPubblica, domandeDaTesto, ESEMPIO_TESTO_DOMANDE, type Domanda } from "../src/didattica/domande.ts";
 import { avviaLezione, completaLezione, consegnaCompito, percorsoAllievo, secondiStudio, segnalaAttivita, valutaConsegna } from "../src/didattica/progressi.ts";
@@ -66,9 +66,29 @@ test("invito monouso, accesso con password, sospensione", async () => {
   await assert.rejects(cambiaStatoUtente("AMM-DEMO", "sospeso", "AMM-DEMO", db), /tuo stesso account/);
 });
 
-test("accesso: blocco dopo cinque errori sulla stessa email", async () => {
+test("accesso: blocco dopo cinque errori dallo stesso indirizzo, non per chi è altrove", async () => {
   for (let i = 0; i < 5; i++) await assert.rejects(autentica("segreteria@example.test", "x", "10.0.0.2", db), /non corrette/);
-  await assert.rejects(autentica("segreteria@example.test", "x", "10.0.0.3", db), /Troppi tentativi/);
+  await assert.rejects(autentica("segreteria@example.test", "x", "10.0.0.2", db), /Troppi tentativi/);
+  // Sbagliare apposta non chiude fuori la persona vera.
+  await assert.rejects(autentica("segreteria@example.test", "x", "10.0.0.3", db), /non corrette/);
+});
+
+test("accesso: molte password insieme non superano il limite, e quella giusta non passa dopo", async () => {
+  const id = await creaUtente("allievo", { nome: "Raffica Prova", email: "raffica@example.test" }, "AMM-DEMO", db);
+  const password = "una frase lunga di prova";
+  await usaInvito(await creaInvito(id, "AMM-DEMO", db), password, db);
+  const prove = Array.from({ length: 12 }, (_, n) => autentica("raffica@example.test", n === 11 ? password : `sbagliata-${n}`, "10.9.0.1", db).then(() => "entra", (e: Error) => e.message));
+  const esiti = await Promise.all(prove);
+  assert.equal(esiti.filter((e) => /non corrette/.test(e)).length, 5);
+  assert.equal(esiti.filter((e) => /Troppi tentativi/.test(e)).length, 7);
+  assert.equal((await autentica("raffica@example.test", password, "10.9.0.2", db)).id, id, "da un altro posto si entra");
+});
+
+test("link per la password: uno inventato si rifiuta senza calcolare nulla", async () => {
+  const inizio = performance.now();
+  await Promise.all(Array.from({ length: 200 }, (_, n) => assert.rejects(usaInvito(`inventato-${n}`, "una frase lunga di prova", db), /non è più valido/)));
+  // Duecento calcoli della password durerebbero decine di secondi.
+  assert.ok(performance.now() - inizio < 5000);
 });
 
 test("codice fiscale: carattere di controllo", () => {
@@ -103,6 +123,32 @@ test("blocchi: campi sconosciuti e indirizzi non ammessi scartati", () => {
   assert.equal(resto, undefined);
   assert.deepEqual({ ...immagine, id: "" }, { id: "", tipo: "immagine", url: "", descrizione: "x", didascalia: "" });
   assert.equal(bloccoInHtml(immagine!), "");
+});
+
+test("video e audio: sottotitoli e trascrizione per chi non sente", () => {
+  const [film, testi] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+  const [video, audio, esterno, vecchio] = validaBlocchi([
+    { tipo: "video", url: `/file/${film}`, titolo: 'Il "corso"', sottotitoli: `/file/${testi}`, trascrizione: "Ciao <b>" },
+    { tipo: "audio", url: `/file/${film}`, titolo: "" },
+    { tipo: "video", url: "https://youtu.be/abcdefghijk", sottotitoli: "https://altrove.test/x.vtt" },
+    { tipo: "video", url: `/file/${film}` },
+  ]);
+  const html = bloccoInHtml(video!);
+  assert.match(html, /<video controls preload="metadata" aria-label="Il &quot;corso&quot;" src="\/file\/1{8}/);
+  assert.match(html, /<track kind="captions" srclang="it" label="Italiano" src="\/file\/2{8}[^"]*" default><\/video>/);
+  assert.match(html, /<summary>Trascrizione<\/summary><p>Ciao &lt;b&gt;<\/p>/);
+  assert.match(bloccoInHtml(audio!), /<audio controls preload="metadata" aria-label="Audio"/);
+  assert.deepEqual(fileUsati([video!, audio!]), [film, testi]);
+  assert.equal(esterno!.tipo === "video" && esterno!.sottotitoli, "", "i sottotitoli sono solo file caricati");
+  assert.deepEqual([video!, audio!, esterno!, vecchio!].map(haAlternativa), [true, false, true, false]);
+  // Una lezione salvata prima che i sottotitoli esistessero si mostra come sempre.
+  assert.doesNotMatch(bloccoInHtml({ id: "a", tipo: "video", url: `/file/${film}`, titolo: "" }), /track|details/);
+});
+
+test("sottotitoli: da .srt a .vtt", () => {
+  assert.equal(sottotitoliInVtt("\uFEFF1\r\n00:00:01,000 --> 00:00:02,500\r\nCiao, a tutti\r\n"), "WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.500\nCiao, a tutti\n");
+  assert.equal(sottotitoliInVtt("WEBVTT\n\n00:01.000 --> 00:02.000\nCiao"), "WEBVTT\n\n00:01.000 --> 00:02.000\nCiao\n");
+  assert.throws(() => sottotitoliInVtt("un testo qualsiasi"), /Non sembra un file di sottotitoli/);
 });
 
 // --- Domande ---

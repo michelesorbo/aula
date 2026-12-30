@@ -2,6 +2,7 @@
 // riunione e rimanda all'indirizzo personale: così i webhook riconoscono chi
 // entra. Altrimenti rimanda al link scritto a calendario.
 import { getDb, ingressoBbb, registraAudit } from "@/lib/dominio";
+import { indirizzoPubblico } from "@/lib/richiesta";
 import { ingressoAperto, trovaSessioneLive } from "@/lib/letture";
 import { leggiSessione } from "@/lib/sessione";
 
@@ -30,7 +31,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ sess
           sessioneId: live.id,
           titolo: live.titolo,
           utente: { id: sessione.id, nome: sessione.nome, moderatore: sessione.ruolo === "docente" || sessione.ruolo === "amministratore" },
-          urlUscita: new URL("/agenda", request.url).toString(),
+          urlUscita: indirizzoPubblico("/agenda", request),
         },
         { url, segreto },
       );

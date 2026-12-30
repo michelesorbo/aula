@@ -31,10 +31,18 @@ export function percorsoPacchetto(cartella: string): string {
   return relativo.startsWith("..") || path.isAbsolute(relativo) ? cartella : relativo;
 }
 
+/** Cancella i file di un pacchetto. Solo dentro la cartella dei pacchetti: quelli demo, nel repository, restano. */
+export async function cancellaCartellaPacchetto(cartella: string): Promise<void> {
+  const percorso = path.resolve(radiceProgetto(), cartella);
+  if (path.dirname(percorso) === cartellaPacchetti() && FORMATO_PACCHETTO.test(path.basename(percorso))) await rm(percorso, { recursive: true, force: true });
+}
+
 export async function importaPacchettoScorm(dati: DatiImportazione, db: Db) {
   if (!FORMATO_PACCHETTO.test(dati.pacchettoId)) throw new Error(`Codice pacchetto non valido: ${dati.pacchettoId}`);
   const [corso] = await db.query("SELECT 1 FROM corsi WHERE id = $1", [dati.corsoId]);
   if (!corso) throw new Error(`Corso ${dati.corsoId} non trovato`);
+  // Prima di toccare il disco: se qualcosa va storto la cartella si cancella, e non deve essere quella di un altro.
+  if ((await db.query("SELECT 1 FROM pacchetti_scorm WHERE id = $1", [dati.pacchettoId])).length > 0) throw new Error(`Il pacchetto ${dati.pacchettoId} esiste già`);
 
   // Prima si legge il manifest: se il pacchetto non è valido non si scrive nulla.
   const manifest = await leggiManifest(dati.percorsoZip);
@@ -49,18 +57,23 @@ export async function importaPacchettoScorm(dati: DatiImportazione, db: Db) {
   }
 
   const cartella = percorsoPacchetto(destinazione);
-  await db.transazione(async (tx) => {
-    await tx.query(
-      `INSERT INTO pacchetti_scorm (id, corso_id, titolo, versione, sco, cartella)
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6)`,
-      [dati.pacchettoId, dati.corsoId, manifest.titolo, manifest.versione, JSON.stringify(manifest.sco), cartella],
-    );
-    await registraAudit(tx, dati.attore ?? "worker", "importa_pacchetto_scorm", {
-      pacchettoId: dati.pacchettoId,
-      corsoId: dati.corsoId,
-      versione: manifest.versione,
-      file: file.length,
+  try {
+    await db.transazione(async (tx) => {
+      await tx.query(
+        `INSERT INTO pacchetti_scorm (id, corso_id, titolo, versione, sco, cartella)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6)`,
+        [dati.pacchettoId, dati.corsoId, manifest.titolo, manifest.versione, JSON.stringify(manifest.sco), cartella],
+      );
+      await registraAudit(tx, dati.attore ?? "worker", "importa_pacchetto_scorm", {
+        pacchettoId: dati.pacchettoId,
+        corsoId: dati.corsoId,
+        versione: manifest.versione,
+        file: file.length,
+      });
     });
-  });
+  } catch (errore) {
+    await rm(destinazione, { recursive: true, force: true });
+    throw errore;
+  }
   return { pacchettoId: dati.pacchettoId, versione: manifest.versione, sco: manifest.sco.length, file: file.length };
 }

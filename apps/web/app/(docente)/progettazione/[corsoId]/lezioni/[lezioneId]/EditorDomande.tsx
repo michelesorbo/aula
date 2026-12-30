@@ -2,18 +2,29 @@
 
 import { useState } from "react";
 import Icona from "@/components/Icona";
+import { useFuoco } from "@/components/useFuoco";
 import { avvisiVerificaFinale, domandaVuota, domandeDaTesto, ESEMPIO_TESTO_DOMANDE, nuovoId, TIPI_DOMANDA, type Domanda, type TipoDomanda } from "@/lib/didattica";
 import type { ImpostazioniQuiz } from "@/lib/dominio";
 
 type Props = { domande: Domanda[]; cambia: (domande: Domanda[]) => void; impostazioni: ImpostazioniQuiz };
 
 export default function EditorDomande({ domande, cambia, impostazioni }: Props) {
+  const portaFuoco = useFuoco(domande);
   const aggiorna = (nuova: Domanda) => cambia(domande.map((d) => (d.id === nuova.id ? nuova : d)));
   const sposta = (da: number, a: number) => {
+    if (!domande[a]) return;
     const copia = [...domande];
     [copia[da], copia[a]] = [copia[a]!, copia[da]!];
     cambia(copia);
   };
+  function aggiungi(nuove: Domanda[], posto = domande.length) {
+    portaFuoco(nuove[0]?.id, true);
+    cambia(domande.toSpliced(posto, 0, ...nuove));
+  }
+  function togli(i: number) {
+    portaFuoco((domande[i + 1] ?? domande[i - 1])?.id);
+    cambia(domande.toSpliced(i, 1));
+  }
   const avvisi = impostazioni.tipo === "verifica_finale" && domande.length > 0 ? avvisiVerificaFinale(impostazioni, domande) : [];
   return (
     <>
@@ -25,25 +36,25 @@ export default function EditorDomande({ domande, cambia, impostazioni }: Props) 
         </ul>
       )}
       {domande.map((d, i) => (
-        <section key={d.id} className="blocco" aria-label={`Domanda ${i + 1}`}>
+        <section key={d.id} id={`blocco-${d.id}`} tabIndex={-1} className="blocco" aria-label={`Domanda ${i + 1}`}>
           <header>
             <Icona nome="domanda" />
             <span>
               {i + 1}. {TIPI_DOMANDA[d.tipo].nome}
             </span>
-            <button type="button" className="sottile solo-icona" disabled={i === 0} onClick={() => sposta(i, i - 1)}>
+            <button type="button" className="sottile solo-icona" aria-disabled={i === 0} onClick={() => sposta(i, i - 1)}>
               <Icona nome="su" />
               <span className="solo-lettori">Sposta su la domanda {i + 1}</span>
             </button>
-            <button type="button" className="sottile solo-icona" disabled={i === domande.length - 1} onClick={() => sposta(i, i + 1)}>
+            <button type="button" className="sottile solo-icona" aria-disabled={i === domande.length - 1} onClick={() => sposta(i, i + 1)}>
               <Icona nome="giu" />
               <span className="solo-lettori">Sposta giù la domanda {i + 1}</span>
             </button>
-            <button type="button" className="sottile solo-icona" onClick={() => cambia(domande.toSpliced(i + 1, 0, { ...structuredClone(d), id: crypto.randomUUID() }))}>
+            <button type="button" className="sottile solo-icona" onClick={() => aggiungi([{ ...structuredClone(d), id: crypto.randomUUID() }], i + 1)}>
               <Icona nome="copia" />
               <span className="solo-lettori">Duplica la domanda {i + 1}</span>
             </button>
-            <button type="button" className="sottile solo-icona" onClick={() => cambia(domande.filter((x) => x.id !== d.id))}>
+            <button type="button" className="sottile solo-icona" onClick={() => togli(i)}>
               <Icona nome="cestino" />
               <span className="solo-lettori">Elimina la domanda {i + 1}</span>
             </button>
@@ -69,10 +80,12 @@ export default function EditorDomande({ domande, cambia, impostazioni }: Props) 
         </section>
       ))}
       <section className="scheda" style={{ marginTop: domande.length > 0 ? "1rem" : 0 }}>
-        <h2>{domande.length === 0 ? "Comincia con una domanda" : "Aggiungi una domanda"}</h2>
+        <h2 id="aggiungi-blocco" tabIndex={-1}>
+          {domande.length === 0 ? "Comincia con una domanda" : "Aggiungi una domanda"}
+        </h2>
         <div className="aggiungi" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(13rem, 1fr))" }}>
           {(Object.keys(TIPI_DOMANDA) as TipoDomanda[]).map((tipo) => (
-            <button key={tipo} type="button" onClick={() => cambia([...domande, domandaVuota(tipo)])}>
+            <button key={tipo} type="button" onClick={() => aggiungi([domandaVuota(tipo)])}>
               <span style={{ textAlign: "left" }}>
                 {TIPI_DOMANDA[tipo].nome}
                 <small className="nota" style={{ display: "block" }}>
@@ -82,7 +95,7 @@ export default function EditorDomande({ domande, cambia, impostazioni }: Props) 
             </button>
           ))}
         </div>
-        <InserimentoRapido aggiungi={(nuove) => cambia([...domande, ...nuove])} />
+        <InserimentoRapido aggiungi={aggiungi} />
       </section>
     </>
   );

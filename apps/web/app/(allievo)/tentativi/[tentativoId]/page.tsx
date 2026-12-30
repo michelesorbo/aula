@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import Revisione from "@/components/Revisione";
 import { Stato, Titolo } from "@/components/Pagina";
 import SegnaleStudio from "@/components/SegnaleStudio";
@@ -8,25 +9,38 @@ import { domandaPubblica, type Risposta } from "@/lib/didattica";
 import { getDb, leggiTentativo, impostazioniVerifica, regoleRegione, secondiSenzaConferma, type Regione } from "@/lib/dominio";
 import { dataOra, STATI_TENTATIVO } from "@/lib/formato";
 import { FORMATO_UUID } from "@/lib/permessi";
-import { richiediRuolo } from "@/lib/sessione";
+import { leggiSessione, richiediRuolo } from "@/lib/sessione";
 import { secondiA } from "@/lib/studio";
 import Svolgimento from "./Svolgimento";
 
-export const metadata: Metadata = { title: "Esercizio" };
+type LezioneQuiz = { id: string; titolo: string; corso_id: string; corso: string; regione: Regione; istruzioni: string; mostra_soluzioni: string };
 
-export default async function PaginaTentativo({ params }: { params: Promise<{ tentativoId: string }> }) {
-  const sessione = await richiediRuolo("allievo");
-  const { tentativoId } = await params;
-  if (!FORMATO_UUID.test(tentativoId)) notFound();
+/** Il tentativo, se è dell'allievo che lo chiede. Una volta sola per richiesta: lo leggono la pagina e il suo titolo. */
+const trovaTentativo = cache(async (allievoId: string, tentativoId: string) => {
+  if (!FORMATO_UUID.test(tentativoId)) return null;
   const db = await getDb();
   const tentativo = await leggiTentativo(tentativoId, db);
-  if (!tentativo || tentativo.allievo_id !== sessione.id) notFound();
-  const [lezione] = await db.query<{ id: string; titolo: string; corso_id: string; corso: string; regione: Regione; istruzioni: string; mostra_soluzioni: string }>(
+  if (!tentativo || tentativo.allievo_id !== allievoId) return null;
+  const [lezione] = await db.query<LezioneQuiz>(
     `SELECT l.id, l.titolo, c.id AS corso_id, c.titolo AS corso, c.regione, q.istruzioni, q.mostra_soluzioni
        FROM quiz q JOIN lezioni l ON l.quiz_id = q.id JOIN moduli m ON m.id = l.modulo_id JOIN corsi c ON c.id = m.corso_id WHERE q.id = $1`,
     [tentativo.quiz_id],
   );
-  if (!lezione) notFound();
+  return lezione ? { tentativo, lezione } : null;
+});
+
+// Dopo la consegna il titolo cambia: così uno screen reader annuncia che ora c'è l'esito.
+export async function generateMetadata({ params }: { params: Promise<{ tentativoId: string }> }): Promise<Metadata> {
+  const sessione = await leggiSessione();
+  const trovato = sessione && (await trovaTentativo(sessione.id, (await params).tentativoId));
+  return { title: trovato ? `${trovato.lezione.titolo} · ${trovato.tentativo.stato === "in_corso" ? "domande" : "esito"}` : "Esercizio" };
+}
+
+export default async function PaginaTentativo({ params }: { params: Promise<{ tentativoId: string }> }) {
+  const sessione = await richiediRuolo("allievo");
+  const trovato = await trovaTentativo(sessione.id, (await params).tentativoId);
+  if (!trovato) notFound();
+  const { tentativo, lezione } = trovato;
   const briciole: Array<[string, string]> = [
     [lezione.corso, `/corsi/${lezione.corso_id}`],
     [lezione.titolo, `/lezioni/${lezione.id}`],
@@ -35,7 +49,7 @@ export default async function PaginaTentativo({ params }: { params: Promise<{ te
   if (tentativo.stato === "in_corso") {
     const confermaOgni = impostazioniVerifica(regoleRegione(lezione.regione))?.ogniSecondi ?? null;
     const chiave = { lezioneId: lezione.id, allievoId: sessione.id, edizioneId: tentativo.edizione_id };
-    const trascorsi = confermaOgni === null ? 0 : await secondiSenzaConferma(chiave, db);
+    const trascorsi = confermaOgni === null ? 0 : await secondiSenzaConferma(chiave, await getDb());
     return (
       <>
         <Titolo titolo={lezione.titolo} sotto={lezione.istruzioni || undefined} briciole={briciole} />

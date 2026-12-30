@@ -24,7 +24,7 @@ export async function tentativoEsterno(request: Request, gettone: string): Promi
   const [t] = await (await getDb()).query<{ id: string; allievo_id: string; nome: string; cmi: Record<string, unknown>; versione: VersioneScorm; cartella: string; sco: ScoScorm[] }>(
     `SELECT t.id, t.allievo_id, u.nome, t.cmi, p.versione, p.cartella, p.sco
        FROM tentativi_scorm t JOIN pacchetti_scorm p ON p.id = t.pacchetto_id JOIN utenti u ON u.id = t.allievo_id
-       JOIN iscrizioni i ON i.edizione_id = t.edizione_id AND i.allievo_id = t.allievo_id JOIN edizioni e ON e.id = t.edizione_id
+       JOIN iscrizioni i ON i.edizione_id = t.edizione_id AND i.allievo_id = t.allievo_id AND i.chiusa_il IS NULL JOIN edizioni e ON e.id = t.edizione_id
       WHERE t.id = $1 AND u.stato = 'attivo' AND u.versione_sessione = $2 AND e.stato = 'attiva'
         AND (u.valido_fino IS NULL OR u.valido_fino >= (now() AT TIME ZONE 'UTC')::date)`,
     [permesso.tentativoId, permesso.versione],

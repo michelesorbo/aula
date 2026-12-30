@@ -1,0 +1,11 @@
+# Fuori dall'immagine: segreti, dati, dipendenze e build di questa macchina.
+**/.env*
+.git
+.github
+.claude
+.aula
+**/node_modules
+**/.next
+**/*.tsbuildinfo
+**/.DS_Store
+docs

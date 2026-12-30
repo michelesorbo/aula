@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Icona from "@/components/Icona";
 import { Campo, Stato, Titolo, Vuoto } from "@/components/Pagina";
+import Tabella from "@/components/Tabella";
 import { getDb, RUOLI } from "@/lib/dominio";
 import { dataOra, NOMI_RUOLO } from "@/lib/formato";
 import { richiediRuolo, type Ruolo } from "@/lib/sessione";
@@ -55,40 +56,38 @@ export default async function Utenti({ searchParams }: { searchParams: Promise<{
       {utenti.length === 0 ? (
         <Vuoto titolo="Nessun utente trovato">Prova con un altro nome o un altro ruolo.</Vuoto>
       ) : (
-        <div className="tabella">
-          <table>
-            <thead>
-              <tr>
-                <th>Nome</th>
-                <th>Email</th>
-                <th>Ruolo</th>
-                <th>Stato</th>
-                <th>Ultimo accesso</th>
+        <Tabella nome="Utenti">
+          <thead>
+            <tr>
+              <th>Nome</th>
+              <th>Email</th>
+              <th>Ruolo</th>
+              <th>Stato</th>
+              <th>Ultimo accesso</th>
+            </tr>
+          </thead>
+          <tbody>
+            {utenti.map((u) => (
+              <tr key={u.id}>
+                <th scope="row">
+                  <Link href={`/amministrazione/utenti/${u.id}`}>{u.nome}</Link> <span className="nota">{u.id}</span>
+                </th>
+                <td>{u.email}</td>
+                <td>{NOMI_RUOLO[u.ruolo]}</td>
+                <td>
+                  {u.stato === "sospeso" ? (
+                    <Stato stato="sospeso" testo="Sospeso" />
+                  ) : u.accede ? (
+                    <Stato stato="attivo" testo="Attivo" />
+                  ) : (
+                    <Stato stato="da_iniziare" testo="Senza password" />
+                  )}
+                </td>
+                <td>{u.ultimo_accesso ? dataOra(u.ultimo_accesso) : "—"}</td>
               </tr>
-            </thead>
-            <tbody>
-              {utenti.map((u) => (
-                <tr key={u.id}>
-                  <th scope="row">
-                    <Link href={`/amministrazione/utenti/${u.id}`}>{u.nome}</Link> <span className="nota">{u.id}</span>
-                  </th>
-                  <td>{u.email}</td>
-                  <td>{NOMI_RUOLO[u.ruolo]}</td>
-                  <td>
-                    {u.stato === "sospeso" ? (
-                      <Stato stato="sospeso" testo="Sospeso" />
-                    ) : u.accede ? (
-                      <Stato stato="attivo" testo="Attivo" />
-                    ) : (
-                      <Stato stato="da_iniziare" testo="Senza password" />
-                    )}
-                  </td>
-                  <td>{u.ultimo_accesso ? dataOra(u.ultimo_accesso) : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </Tabella>
       )}
       {utenti.length === MASSIMO && <p className="nota">Sono mostrati i primi {MASSIMO}: usa la ricerca per trovare gli altri.</p>}
     </>

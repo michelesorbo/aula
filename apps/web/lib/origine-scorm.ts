@@ -28,6 +28,13 @@ export function leggiOrigineScorm(ambiente: Record<string, string | undefined> =
   return { config: { scorm: scorm.origin, aula: aula.origin }, stato: `su un indirizzo separato, ${scorm.origin}${consiglio}` };
 }
 
+/**
+ * I pacchetti fatti da altri girano con la sessione dell'allievo se non hanno un
+ * indirizzo loro: in esercizio si caricano solo quando c'è. Quelli creati da Aula sì.
+ */
+export const pacchettiEsterniAmmessi = (ambiente: Record<string, string | undefined> = process.env): boolean =>
+  ambiente.NODE_ENV !== "production" || leggiOrigineScorm(ambiente).config !== null;
+
 /** Parte finale uguale dei due nomi, almeno due etichette: "ente.it" per aula.ente.it e corsi.ente.it. */
 function dominioComune(a: string, b: string): string | null {
   if (/^[\d.]+$|^\[/.test(a) || /^[\d.]+$|^\[/.test(b)) return null;

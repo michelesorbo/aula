@@ -19,11 +19,18 @@ export type Percorso = {
   completate: number;
   percentuale: number;
   prossima: LezionePercorso | null;
+  /** Corso sulla sicurezza: le lezioni si aprono dopo la presa visione della scheda (ASR-08). */
+  schedaDaConfermare: boolean;
 };
 
 /** Stato di ogni lezione pubblicata per un allievo in un'edizione. */
 export async function percorsoAllievo(corsoId: string, edizioneId: string, allievoId: string, db: Db): Promise<Percorso> {
-  const [corso] = await db.query<{ sequenziale: boolean }>("SELECT sequenziale FROM corsi WHERE id = $1", [corsoId]);
+  const [corso] = await db.query<{ sequenziale: boolean; scheda_da_confermare: boolean }>(
+    `SELECT sequenziale, sicurezza_lavoro AND presa_visione
+              AND NOT EXISTS (SELECT 1 FROM prese_visione WHERE edizione_id = $2 AND allievo_id = $3) AS scheda_da_confermare
+       FROM corsi WHERE id = $1`,
+    [corsoId, edizioneId, allievoId],
+  );
   const struttura = await strutturaCorso(corsoId, db, { soloPubblicate: true });
   const righe = await db.query<{ id: string; iniziata: boolean; completata: boolean; in_valutazione: boolean; voto: number | null }>(
     `SELECT l.id,
@@ -45,7 +52,8 @@ export async function percorsoAllievo(corsoId: string, edizioneId: string, allie
   );
   const stati = new Map(righe.map((r) => [r.id, r]));
 
-  let bloccato = false;
+  const schedaDaConfermare = corso?.scheda_da_confermare === true;
+  let bloccato = schedaDaConfermare;
   const moduli = struttura
     .map((m) => ({
       ...m,
@@ -77,6 +85,7 @@ export async function percorsoAllievo(corsoId: string, edizioneId: string, allie
     completate,
     percentuale: base.length > 0 ? Math.round((completate / base.length) * 100) : 0,
     prossima: tutte.find((l) => l.stato === "in_corso") ?? tutte.find((l) => l.stato === "da_iniziare") ?? null,
+    schedaDaConfermare,
   };
 }
 
@@ -89,9 +98,13 @@ export async function avviaLezione(k: ChiaveProgresso, db: Db): Promise<void> {
       "INSERT INTO progressi_lezioni (lezione_id, allievo_id, edizione_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
       [k.lezioneId, k.allievoId, k.edizioneId],
     );
-    await tx.query("INSERT INTO eventi_fruizione (allievo_id, edizione_id, lezione_id, tipo) VALUES ($1, $2, $3, 'avvio_lezione')", [
-      k.allievoId, k.edizioneId, k.lezioneId,
-    ]);
+    // Ricaricare la pagina di continuo non deve riempire il registro.
+    await tx.query(
+      `INSERT INTO eventi_fruizione (allievo_id, edizione_id, lezione_id, tipo) SELECT $1, $2, $3, 'avvio_lezione'
+        WHERE NOT EXISTS (SELECT 1 FROM eventi_fruizione WHERE allievo_id = $1 AND edizione_id = $2 AND lezione_id = $3
+                             AND tipo = 'avvio_lezione' AND avvenuto_il > now() - interval '10 seconds')`,
+      [k.allievoId, k.edizioneId, k.lezioneId],
+    );
   });
 }
 
@@ -157,6 +170,8 @@ export async function consegnaCompito(k: ChiaveProgresso, dati: { testo: string;
   const testo = dati.testo.trim().slice(0, 20_000);
   if (!testo && !dati.fileId) throw new ErroreUtente("Scrivi una risposta o allega un file.");
   await db.transazione(async (tx) => {
+    // Due invii insieme, per esempio un doppio clic, non diventano due consegne.
+    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`aula.consegna.${k.lezioneId}.${k.allievoId}`]);
     const [ultima] = await tx.query<{ esito: string }>(
       "SELECT esito FROM consegne WHERE lezione_id = $1 AND allievo_id = $2 AND edizione_id = $3 ORDER BY inviata_il DESC LIMIT 1",
       [k.lezioneId, k.allievoId, k.edizioneId],

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Modulo from "@/components/Modulo";
 import { Campo, Stato, Vuoto } from "@/components/Pagina";
+import Tabella from "@/components/Tabella";
 import { getDb, layoutDelCorso, requisitiAttestato, risultatiGradimento, verbaleVerifica } from "@/lib/dominio";
 import { data } from "@/lib/formato";
 import { richiediEdizione } from "@/lib/permessi";
@@ -36,6 +37,9 @@ export default async function AttestatiEdizione({ params }: { params: Promise<{ 
   return (
     <>
       <Intestazione edizione={edizione} ruolo={sessione.ruolo}>
+        <Link className="pulsante secondario" href={`/edizioni/${edizione.id}/scheda`}>
+          Scheda del corso
+        </Link>
         {verbale && (
           <a className="pulsante secondario" href={`/edizioni/${edizione.id}/verbale`}>
             Verbale della verifica finale
@@ -134,26 +138,24 @@ export default async function AttestatiEdizione({ params }: { params: Promise<{ 
       ) : (
         <>
           <p className="nota">Media da 1 a 5 su {gradimento.risposte} questionari anonimi.</p>
-          <div className="tabella">
-            <table>
-              <thead>
-                <tr>
-                  <th>Area</th>
-                  <th>Domanda</th>
-                  <th className="numero">Media</th>
+          <Tabella nome="Risultati del gradimento">
+            <thead>
+              <tr>
+                <th>Area</th>
+                <th>Domanda</th>
+                <th className="numero">Media</th>
+              </tr>
+            </thead>
+            <tbody>
+              {gradimento.medie.map((m) => (
+                <tr key={m.id}>
+                  <td>{m.area}</td>
+                  <td>{m.testo}</td>
+                  <td className="numero">{m.media.toLocaleString("it-IT", { minimumFractionDigits: 1 })}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {gradimento.medie.map((m) => (
-                  <tr key={m.id}>
-                    <td>{m.area}</td>
-                    <td>{m.testo}</td>
-                    <td className="numero">{m.media.toLocaleString("it-IT", { minimumFractionDigits: 1 })}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </Tabella>
           {gradimento.commenti.length > 0 && (
             <details className="apribile" style={{ marginTop: "1rem" }}>
               <summary>Commenti ({gradimento.commenti.length})</summary>

@@ -12,7 +12,10 @@ import { dataOra, minuti, STATI_LEZIONE, STATI_TENTATIVO, TIPI_LEZIONE } from "@
 import { richiediEdizione } from "@/lib/permessi";
 import { mandaPromemoria } from "../../../azioni";
 
-export const metadata: Metadata = { title: "Scheda allievo" };
+// Il codice e non il nome: il titolo resta nella cronologia del browser.
+export async function generateMetadata({ params }: { params: Promise<{ allievoId: string }> }): Promise<Metadata> {
+  return { title: `Scheda allievo ${(await params).allievoId}` };
+}
 
 export default async function SchedaAllievo({ params }: { params: Promise<{ edizioneId: string; allievoId: string }> }) {
   const { edizioneId, allievoId } = await params;
@@ -52,11 +55,16 @@ export default async function SchedaAllievo({ params }: { params: Promise<{ ediz
         <a className="pulsante secondario" href={`/edizioni/${edizione.id}/registro/pdf?allievo=${allievo.id}`}>
           Scheda PDF
         </a>
-        {gestisce && edizione.stato === "attiva" && (
+        {gestisce && edizione.stato === "attiva" && !allievo.chiusaIl && (
           <Modulo azione={mandaPromemoria} compatto stile="secondario" valori={{ edizioneId: edizione.id, allievoId: allievo.id }} invio="Manda un promemoria" />
         )}
         <PulsanteStampa />
       </Titolo>
+      {allievo.chiusaIl && (
+        <p className="messaggio avviso" style={{ marginBottom: "1rem" }}>
+          Iscrizione chiusa il {dataOra(allievo.chiusaIl)} dopo un recesso. Non entra più nel corso; quello che ha già frequentato resta nel registro.
+        </p>
+      )}
       <div className="numeri">
         <div>
           <strong>{allievo.percorso.percentuale}%</strong>attività online completate

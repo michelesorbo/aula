@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import {
   aggiornaEdizione, aggiornaSessioneLive, annullaIscrizione, chiudiLezioneLive, creaSessioneLive, eliminaSessioneLive, emettiAttestato, ErroreUtente, getDb,
-  iscrittiEdizione, iscrivi, leggiAttestato, leggiImporto, notifica, registraAppello, registraAudit, revocaAttestato, salvaCalendarioAsincrono, salvaIscrizioneOnline, sollecitaAllievo,
+  iscrittiEdizione, iscrivi, leggiAttestato, leggiImporto, notifica, registraAppello, registraAudit, REGIMI_IVA, revocaAttestato, salvaCalendarioAsincrono, salvaIscrizioneOnline, sollecitaAllievo,
   type DatiSessione,
 } from "@/lib/dominio";
 import { dataOra, istanteItaliano } from "@/lib/formato";
@@ -42,6 +42,7 @@ export async function salvaIscrizioni(_precedente: Esito, dati: FormData): Promi
       {
         iscrizione,
         prezzo_centesimi: leggiImporto(campo(dati, "prezzo", 20)),
+        iva: scelta(dati, "iva", REGIMI_IVA),
         iscrizioni_dal: campo(dati, "dal", 10) ? giorno(dati, "dal", "Apertura") : null,
         iscrizioni_al: campo(dati, "al", 10) ? giorno(dati, "al", "Chiusura") : null,
         posti_massimi: campo(dati, "posti", 10) ? numero(dati, "posti", "Posti", 1, 100_000) : null,

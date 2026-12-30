@@ -2,7 +2,9 @@ import type { RegoleRegione } from "./tipi.ts";
 
 // Manuale operativo per la formazione professionale autofinanziata (SILF),
 // attuativo della D.G.R. 294/2018; Linee guida PR Campania FSE+ 2021-2027 v. 2.
-// Da validare: decreto e versione vigente del Manuale e delle Linee guida.
+// Da validare (docs/VALIDAZIONE-REGIONI.md): base attuale per la distanza (D2), i 30 e
+// 15 minuti, che nell'atto sono i tempi dell'ente per registrare le assenze (D10),
+// limiti di orario (D11), quote degli autofinanziati (D13), conservazione FSE+ (D23).
 export const regoleCampania: RegoleRegione = {
   regione: "Campania",
   stato: "bozza da validare",

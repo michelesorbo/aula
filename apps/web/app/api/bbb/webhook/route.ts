@@ -10,6 +10,7 @@ import {
   normalizzaEventoBbb,
   verificaChecksumWebhook,
 } from "@/lib/dominio";
+import { indirizzoPubblico } from "@/lib/richiesta";
 
 const DIMENSIONE_MASSIMA = 1024 * 1024;
 
@@ -22,9 +23,9 @@ export async function POST(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const checksum = url.searchParams.get("checksum") ?? "";
   url.searchParams.delete("checksum");
-  // La firma usa l'URL registrato su BBB. Dietro un proxy request.url può
-  // essere diverso: in quel caso si imposta BBB_WEBHOOK_URL.
-  const callbackUrl = process.env.BBB_WEBHOOK_URL ?? url.toString();
+  // La firma usa l'indirizzo registrato su BBB: di solito quello pubblico di Aula. Se è
+  // un altro lo dice BBB_WEBHOOK_URL (vuota, come la passa docker compose, non conta).
+  const callbackUrl = process.env.BBB_WEBHOOK_URL || indirizzoPubblico(`${url.pathname}${url.search}`, request);
 
   const corpo = await request.text();
   if (corpo.length > DIMENSIONE_MASSIMA) return new Response("Corpo troppo grande", { status: 413 });

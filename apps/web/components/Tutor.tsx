@@ -10,6 +10,7 @@ export default function Tutor({ corsoId }: { corsoId: string }) {
 
   async function invia(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
+    if (inAttesa || messaggio.trim() === "") return;
     setInAttesa(true);
     setErrore(null);
     try {
@@ -40,12 +41,14 @@ export default function Tutor({ corsoId }: { corsoId: string }) {
         placeholder="Quante ore di lezione ho seguito finora?"
       />
       <p>
-        <button type="submit" disabled={inAttesa || messaggio.trim() === ""}>
+        <button type="submit" aria-disabled={inAttesa || messaggio.trim() === ""}>
           {inAttesa ? "Il tutor sta rispondendo..." : "Invia"}
         </button>
       </p>
-      {errore && <p className="errore">{errore}</p>}
-      {risposta && <div className="risposta">{risposta}</div>}
+      <div aria-live="polite">
+        {errore && <p className="errore">{errore}</p>}
+        {risposta && <div className="risposta">{risposta}</div>}
+      </div>
       <p className="nota">
         Il tutor AI è un supporto: per assenze, giustificazioni e certificati rivolgiti al tutor del corso.
       </p>

@@ -71,6 +71,8 @@ export const STATI_ORDINE: Record<string, string> = {
   annullato: "Annullato",
   rimborsato: "Rimborsato",
 };
+/** Lavori della segreteria sugli ordini: le chiavi sono quelle di DA_FARE_ORDINI. */
+export const DA_FARE_ORDINE: Record<string, string> = { recesso: "Recessi da rimborsare", fattura: "Fatture da registrare", nota_credito: "Note di credito da registrare" };
 export const METODI_PAGAMENTO: Record<string, string> = { bonifico: "Bonifico bancario", online: "Pagamento online" };
 export const MODALITA_CORSO: Record<string, string> = {
   presenza: "In aula",

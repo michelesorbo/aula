@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Campo, Stato, Titolo, Vuoto } from "@/components/Pagina";
+import Tabella from "@/components/Tabella";
 import { getDb, registraAudit } from "@/lib/dominio";
 import { data, STATI_EDIZIONE } from "@/lib/formato";
 import { riepilogoEdizioni } from "@/lib/report";
@@ -71,42 +72,40 @@ export default async function Report({ searchParams }: { searchParams: Promise<{
       {righe.length === 0 ? (
         <Vuoto titolo="Nessuna edizione con questi filtri" />
       ) : (
-        <div className="tabella">
-          <table>
-            <thead>
-              <tr>
-                <th>Edizione</th>
-                <th>Stato</th>
-                <th className="numero">Iscritti</th>
-                <th className="numero">Lezioni obbligatorie completate</th>
-                <th className="numero">Esercizi superati</th>
-                <th className="numero">Attestati</th>
-                <th className="numero">Gradimento</th>
+        <Tabella nome="Frequenza per edizione">
+          <thead>
+            <tr>
+              <th>Edizione</th>
+              <th>Stato</th>
+              <th className="numero">Iscritti</th>
+              <th className="numero">Lezioni obbligatorie completate</th>
+              <th className="numero">Esercizi superati</th>
+              <th className="numero">Attestati</th>
+              <th className="numero">Gradimento</th>
+            </tr>
+          </thead>
+          <tbody>
+            {righe.map((r) => (
+              <tr key={r.id}>
+                <th scope="row">
+                  <Link href={`/edizioni/${r.id}`}>{r.corso}</Link>
+                  <br />
+                  <span className="nota">
+                    {r.id} · {r.regione} · {data(r.data_inizio)} – {data(r.data_fine)} · {r.docente}
+                  </span>
+                </th>
+                <td>
+                  <Stato stato={r.stato} testo={STATI_EDIZIONE[r.stato]!} />
+                </td>
+                <td className="numero">{r.iscritti}</td>
+                <td className="numero">{r.avanzamento === null ? "–" : `${r.avanzamento}%`}</td>
+                <td className="numero">{r.prove === 0 ? "–" : `${r.superate} su ${r.prove}`}</td>
+                <td className="numero">{r.attestati}</td>
+                <td className="numero">{r.gradimento === null ? "–" : `${r.gradimento.toLocaleString("it-IT", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} su 5`}</td>
               </tr>
-            </thead>
-            <tbody>
-              {righe.map((r) => (
-                <tr key={r.id}>
-                  <th scope="row">
-                    <Link href={`/edizioni/${r.id}`}>{r.corso}</Link>
-                    <br />
-                    <span className="nota">
-                      {r.id} · {r.regione} · {data(r.data_inizio)} – {data(r.data_fine)} · {r.docente}
-                    </span>
-                  </th>
-                  <td>
-                    <Stato stato={r.stato} testo={STATI_EDIZIONE[r.stato]!} />
-                  </td>
-                  <td className="numero">{r.iscritti}</td>
-                  <td className="numero">{r.avanzamento === null ? "–" : `${r.avanzamento}%`}</td>
-                  <td className="numero">{r.prove === 0 ? "–" : `${r.superate} su ${r.prove}`}</td>
-                  <td className="numero">{r.attestati}</td>
-                  <td className="numero">{r.gradimento === null ? "–" : `${r.gradimento.toLocaleString("it-IT", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} su 5`}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </Tabella>
       )}
       <p className="nota">Il gradimento compare da 3 questionari in su, per non far riconoscere chi ha risposto.</p>
 

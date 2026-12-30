@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Modulo from "@/components/Modulo";
 import { Campo, Spunta, Titolo } from "@/components/Pagina";
-import { getDb, leggiConfigPosta, leggiImpostazioni, riepilogoPosta, statoBackup } from "@/lib/dominio";
+import { getDb, leggiConfigPosta, leggiImpostazioni, mancanzeVendita, riepilogoPosta, statoBackup } from "@/lib/dominio";
 import { dataOra } from "@/lib/formato";
 import { leggiOrigineScorm } from "@/lib/origine-scorm";
 import { richiediRuolo } from "@/lib/sessione";
@@ -10,13 +10,15 @@ import { avvisoPerTutti, salvaCatalogo, salvaEnte } from "../azioni";
 
 export const metadata: Metadata = { title: "Impostazioni" };
 
-const TIPI_POSTA = { invito: "link di accesso", conferma_email: "conferma dell'indirizzo", notifica: "notifica", sollecito: "promemoria" };
+const TIPI_POSTA = { invito: "link di accesso", conferma_email: "conferma dell'indirizzo", notifica: "notifica", sollecito: "promemoria", conferma_ordine: "conferma di un ordine", ricevuta_recesso: "ricevuta di un recesso" };
 
 export default async function Impostazioni() {
   await richiediRuolo("amministratore");
   const db = await getDb();
-  const [{ ente, privacy, condizioni, vendite, condizioniVendita }, posta, backup] = await Promise.all([leggiImpostazioni(db), riepilogoPosta(db), statoBackup(db)]);
+  const [impostazioni, posta, backup] = await Promise.all([leggiImpostazioni(db), riepilogoPosta(db), statoBackup(db)]);
+  const { ente, privacy, condizioni, vendite, condizioniVendita, recesso } = impostazioni;
   const configPosta = leggiConfigPosta();
+  const mancanze = mancanzeVendita(impostazioni);
   return (
     <>
       <Titolo titolo="Impostazioni" sotto="I dati dell'ente compaiono sugli attestati e nei fascicoli." />
@@ -63,6 +65,18 @@ export default async function Impostazioni() {
           <h2>Catalogo e vendite</h2>
           <p className="nota">Prezzo e posti si scelgono in ogni edizione, sotto Impostazioni → Iscrizioni online.</p>
           <p className="nota">Pagamento con carta: {statoStripe()}</p>
+          {(mancanze.length > 0 || !configPosta.config) && (
+            <>
+              <h3>Prima di vendere</h3>
+              {mancanze.length > 0 && <p className="nota">Finché manca qualcosa, fuori dalla demo i corsi a pagamento non si possono ordinare.</p>}
+              <ul className="avvisi">
+                {mancanze.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+                {!configPosta.config && <li>L&apos;invio di email è spento: conferma dell&apos;ordine e ricevuta del recesso vanno mandate a mano a chi compra.</li>}
+              </ul>
+            </>
+          )}
           <br />
           <Modulo azione={salvaCatalogo} invio="Salva catalogo e vendite">
             <Spunta nome="registrazioneAperta" testo="Chiunque può crearsi un account da allievo" aiuto="Se è spenta, gli account li crea la segreteria." attiva={vendite.registrazioneAperta} />
@@ -76,12 +90,15 @@ export default async function Impostazioni() {
               <Campo nome="Giorni per pagare" aiuto="Fino ad allora il posto resta riservato.">
                 <input type="number" name="giorniPagamento" min={1} max={60} defaultValue={vendite.giorniPagamento} required />
               </Campo>
-              <Campo nome="Nota sui prezzi" aiuto="Ad esempio il regime IVA.">
+              <Campo nome="Nota sui prezzi" aiuto="Facoltativa. L'IVA si sceglie in ogni edizione e compare da sola.">
                 <input name="notaPrezzi" defaultValue={vendite.notaPrezzi} maxLength={300} />
               </Campo>
             </div>
             <Campo nome={`Condizioni di vendita (versione ${condizioniVendita.versione})`} aiuto="Ogni ordine conserva il testo accettato. Falle controllare a un legale: con i consumatori valgono obblighi precisi, come il recesso.">
               <textarea name="condizioniVendita" rows={8} defaultValue={condizioniVendita.testo} required />
+            </Campo>
+            <Campo nome={`Informazioni sul recesso e modulo (versione ${recesso.versione})`} aiuto="Le vede chi compra per sé, prima di ordinare. {ente} diventa nome, sede, telefono ed email dell'ente.">
+              <textarea name="recesso" rows={8} defaultValue={recesso.testo} required />
             </Campo>
           </Modulo>
         </section>
@@ -128,6 +145,20 @@ export default async function Impostazioni() {
             <p>Non risulta nessun backup.</p>
           )}
           {backup.inRitardo && <p className="messaggio avviso">Da più di un giorno manca un backup completo: controlla che il servizio in background sia acceso.</p>}
+          {backup.copia ? (
+            <p>
+              Ultima copia fuori sede: {dataOra(backup.copia.quando)}, {backup.copia.esito}
+              {backup.copia.errore && `. Errore: ${backup.copia.errore}`}
+            </p>
+          ) : (
+            <p className="messaggio avviso">Non risulta nessuna copia fuori sede: se si perde questo server si perdono anche i backup.</p>
+          )}
+          {backup.copia?.inRitardo && backup.copia.esito === "riuscita" && <p className="messaggio avviso">La copia fuori sede ha più di un giorno.</p>}
+          <p className="nota">
+            Ultima prova di ripristino:{" "}
+            {backup.prova ? `${dataOra(backup.prova.quando)}, ${backup.prova.esito}${backup.prova.origine ? ` (${backup.prova.origine})` : ""}` : "mai fatta"}.
+            {backup.prova && backup.prova.problemi.length > 0 && ` Problemi: ${backup.prova.problemi.slice(0, 3).join("; ")}.`}
+          </p>
         </section>
         <section className="scheda">
           <h2>Avviso per tutti</h2>

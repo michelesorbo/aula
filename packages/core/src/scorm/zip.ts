@@ -7,6 +7,8 @@ export type FileZip = { nome: string; contenuto: Buffer | string };
 // 1 gennaio 2026, formato data MS-DOS: lo stesso contenuto dà lo stesso zip.
 const DATA_DOS = ((2026 - 1980) << 9) | (1 << 5) | 1;
 const UTF8 = 0x0800;
+// Già compressi: rifarlo non li riduce e tiene fermo il server per secondi.
+const COMPRESSI = /\.(png|jpe?g|gif|webp|mp3|m4a|ogg|mp4|webm|pdf|zip|docx|xlsx|pptx|od[tsp]|woff2?)$/i;
 
 export function creaZip(file: readonly FileZip[]): Buffer {
   const parti: Buffer[] = [];
@@ -15,7 +17,7 @@ export function creaZip(file: readonly FileZip[]): Buffer {
   for (const { nome, contenuto } of file) {
     const dati = typeof contenuto === "string" ? Buffer.from(contenuto, "utf8") : contenuto;
     const nomeFile = Buffer.from(nome, "utf8");
-    const compressi = deflateRawSync(dati);
+    const compressi = COMPRESSI.test(nome) ? dati : deflateRawSync(dati);
     const usaCompressi = compressi.length < dati.length;
     const corpo = usaCompressi ? compressi : dati;
 

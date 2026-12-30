@@ -9,6 +9,8 @@ import { indirizzoDimostrativo, leggiConfigPosta, riepilogoPosta } from "../../.
 import type { Messaggio } from "../../../packages/core/src/posta/messaggi.ts";
 import { sollecitaAllievo } from "../../../packages/core/src/posta/solleciti.ts";
 import { notifica } from "../../../packages/core/src/registro.ts";
+import { confermaPagamento, creaOrdine } from "../../../packages/core/src/vendite/ordini.ts";
+import { recediOrdine } from "../../../packages/core/src/vendite/recesso.ts";
 import { creaDbDemo, type Db } from "../../../packages/db/src/client.ts";
 import { destinatarioRifiutato, ErroreInvio, inviaPosta, trasportoSmtp, type Trasporto } from "../src/jobs/invia-posta.ts";
 
@@ -100,16 +102,20 @@ test("registrazione: parte la conferma; il link serve solo a quello e solo per q
   const t = token(spediti[0]!);
   assert.equal(await leggiInvito(t, db), null);
   await assert.rejects(usaInvito(t, PASSWORD, db), /non è più valido/);
-  await assert.rejects(confermaEmail("inventato", db), /non è più valido/);
+  await assert.rejects(confermaEmail("inventato", id, db), /non è più valido/);
   // L'indirizzo cambia tra la spedizione e il clic: il link non vale più.
   await aggiornaUtente(id, { nome: "Rita Prova", email: "rita.nuova@example.test" }, "AMM-DEMO", db);
-  await assert.rejects(confermaEmail(t, db), /non è più valido/);
+  await assert.rejects(confermaEmail(t, id, db), /non è più valido/);
   assert.equal(await verificata(id), false);
 
   await db.query("DELETE FROM posta_in_uscita");
   await mandaConfermaEmail(id, db);
   await spedisci();
-  await confermaEmail(token(spediti[1]!), db);
+  // Chi riceve la posta ma non è entrato non conferma: la password potrebbe averla scelta un altro.
+  await assert.rejects(confermaEmail(token(spediti[1]!), null, db), /Prima entra in Aula/);
+  await assert.rejects(confermaEmail(token(spediti[1]!), "ALL-0001", db), /Prima entra in Aula/);
+  assert.equal(await verificata(id), false);
+  await confermaEmail(token(spediti[1]!), id, db);
   assert.equal(await verificata(id), true);
 });
 
@@ -182,7 +188,7 @@ test("password dimenticata: stessa risposta per chi non esiste, limite alle rich
   assert.equal((await db.query("SELECT 1 FROM posta_in_uscita")).length, 1);
   await spedisci();
   assert.equal(spediti[0]!.oggetto, "Scegli una nuova password per Aula");
-  for (let i = 0; i < 7; i++) await chiediNuovaPassword("nessuno@example.test", "10.0.0.3", db);
+  for (let i = 0; i < 27; i++) await chiediNuovaPassword("nessuno@example.test", "10.0.0.3", db);
   await assert.rejects(chiediNuovaPassword("nessuno@example.test", "10.0.0.3", db), /Troppe richieste/);
 });
 
@@ -241,4 +247,34 @@ test("scarta indirizzi demo su un servizio vero, utenti sospesi e messaggi vecch
   await db.query("INSERT INTO posta_in_uscita (utente_id, tipo, richiesta_da, creata_il) VALUES ('DOC-0001', 'invito', 'AMM-DEMO', now() - interval '3 days')");
   assert.deepEqual(await spedisci(), { inviate: 0, scartate: 1, rimandate: 0 });
   assert.equal(spediti.length, 0);
+});
+
+test("conferma d'ordine e ricevuta del recesso: partono anche con le notifiche spente", async () => {
+  const id = await creaUtente("allievo", { nome: "Rita Recede", email: "rita@example.test" }, "AMM-DEMO", db);
+  await db.query("UPDATE utenti SET email_notifiche = false, email_verificata_il = now() WHERE id = $1", [id]);
+  const ordineId = await creaOrdine(
+    "EDZ-DEMO-001-B",
+    id,
+    {
+      metodo: "online", importoVisto: 4_900, condizioniViste: 1, recessoVisto: 1, avvioAnticipato: true,
+      intestazione: { tipo: "persona", nome: "Rita Recede", codiceFiscale: "RCDRTI00A00Z000X", indirizzo: "Via Inventata 1", cap: "00000", comune: "Città Inventata", provincia: "XX", recapito: "" },
+    },
+    db,
+  );
+  await confermaPagamento(ordineId, { riferimento: "PROVA-1", attore: "prova", importoCentesimi: 4_900 }, db);
+  await spedisci();
+  assert.equal(spediti.length, 1, "la notifica del pagamento non parte, la conferma dell'ordine sì");
+  const conferma = spediti[0]!;
+  assert.match(conferma.oggetto, new RegExp(`Conferma dell'ordine ${ordineId}`));
+  for (const atteso of [/49,00\s€ \(IVA inclusa\)/, /Pagato il/, /prima dei 14 giorni/, new RegExp(`http://localhost:3000/ordini/${ordineId}/recesso`), /MODULO DI RECESSO TIPO/, /CONDIZIONI DI VENDITA \(versione 1\)/, /Vende: Ente di formazione Esempio/]) {
+    assert.match(conferma.testo, atteso);
+  }
+  assert.doesNotMatch(conferma.testo, /RCDRTI00A00Z000X/, "niente codice fiscale per email");
+
+  spediti = [];
+  await recediOrdine(ordineId, { nome: "Rita Recede", canale: "online" }, id, db);
+  await spedisci();
+  const ricevuta = spediti.find((m) => m.a.email === "rita@example.test")!;
+  assert.match(ricevuta.oggetto, new RegExp(`Ricevuta del recesso dall'ordine ${ordineId}`));
+  for (const atteso of [/Rita Recede recede dal contratto/, /Trasmessa il .*\d{2}:\d{2}:\d{2}/, /rimborso arriva entro il/]) assert.match(ricevuta.testo, atteso);
 });

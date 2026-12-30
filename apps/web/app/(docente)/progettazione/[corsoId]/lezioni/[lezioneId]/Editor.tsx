@@ -229,7 +229,7 @@ export default function Editor({ corsoId, lezioneId, tipo, iniziale, blocchiIniz
             {anteprima ? "Torna a modificare" : "Anteprima"}
           </button>
         )}
-        <button type="button" disabled={inCorso || !daSalvare} onClick={salva}>
+        <button type="button" aria-disabled={inCorso || !daSalvare} onClick={() => !inCorso && daSalvare && salva()}>
           Salva
         </button>
       </div>

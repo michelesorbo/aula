@@ -9,8 +9,9 @@ export type Blocco = { id: string } & (
   | { tipo: "titolo"; testo: string }
   | { tipo: "testo"; testo: string }
   | { tipo: "immagine"; url: string; descrizione: string; didascalia: string }
-  | { tipo: "video"; url: string; titolo: string }
-  | { tipo: "audio"; url: string; titolo: string }
+  // Sottotitoli e trascrizione mancano nelle lezioni salvate prima che esistessero.
+  | { tipo: "video"; url: string; titolo: string; sottotitoli?: string; trascrizione?: string }
+  | { tipo: "audio"; url: string; titolo: string; trascrizione?: string }
   | { tipo: "file"; url: string; titolo: string }
   | { tipo: "riquadro"; stile: "info" | "attenzione" | "esempio"; testo: string }
   | { tipo: "espandibile"; titolo: string; testo: string }
@@ -45,6 +46,7 @@ export function validaBlocchi(valore: unknown): Blocco[] {
     const id = idValido(b["id"]);
     const url = testo(b["url"], 2000).trim();
     const conUrl = url === "" || urlAmmesso(url) ? url : "";
+    const conTitolo = { id, url: conUrl, titolo: testo(b["titolo"], 300) };
     switch (b["tipo"]) {
       case "titolo":
         return [{ id, tipo: "titolo", testo: testo(b["testo"], 300) }];
@@ -52,10 +54,14 @@ export function validaBlocchi(valore: unknown): Blocco[] {
         return [{ id, tipo: "testo", testo: testo(b["testo"]) }];
       case "immagine":
         return [{ id, tipo: "immagine", url: conUrl, descrizione: testo(b["descrizione"], 500), didascalia: testo(b["didascalia"], 500) }];
-      case "video":
+      case "video": {
+        const sottotitoli = testo(b["sottotitoli"], 100);
+        return [{ ...conTitolo, tipo: "video", sottotitoli: URL_FILE.test(sottotitoli) ? sottotitoli : "", trascrizione: testo(b["trascrizione"]) }];
+      }
       case "audio":
+        return [{ ...conTitolo, tipo: "audio", trascrizione: testo(b["trascrizione"]) }];
       case "file":
-        return [{ id, tipo: b["tipo"], url: conUrl, titolo: testo(b["titolo"], 300) }];
+        return [{ ...conTitolo, tipo: "file" }];
       case "riquadro": {
         const stile = b["stile"] === "attenzione" || b["stile"] === "esempio" ? b["stile"] : "info";
         return [{ id, tipo: "riquadro", stile, testo: testo(b["testo"]) }];
@@ -85,7 +91,7 @@ function inRiga(v: string): string {
   return neutralizza(v)
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
-    .replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    .replace(/\[([^[\]]{1,300})\]\((https:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
 }
 
 /** Testo con formattazione minima: paragrafi, **grassetto**, *corsivo*, elenchi con "- " o "1. ", [link](https://...). */
@@ -120,6 +126,19 @@ export function videoIncorporabile(url: string): string | null {
   return vimeo ? `https://player.vimeo.com/video/${vimeo[1]}?dnt=1` : null;
 }
 
+/** Sottotitoli .srt nel formato .vtt, l'unico che i browser leggono: cambia l'intestazione e la virgola dei millesimi. */
+export function sottotitoliInVtt(v: string): string {
+  const righe = v.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim();
+  if (/^WEBVTT(\s|$)/.test(righe)) return `${righe}\n`;
+  const convertite = righe.replace(/^(\d{1,2}:\d{2}:\d{2}),(\d{3})\s*-->\s*(\d{1,2}:\d{2}:\d{2}),(\d{3})/gm, "$1.$2 --> $3.$4");
+  if (!/^\d{1,2}:\d{2}:\d{2}\.\d{3} --> /m.test(convertite)) throw new Error("Non sembra un file di sottotitoli: serve un .vtt o un .srt.");
+  return `WEBVTT\n\n${convertite}\n`;
+}
+
+/** Vero se chi non sente ha un'alternativa a un video o a un audio. I video di altri siti hanno sottotitoli propri, da controllare lì. */
+export const haAlternativa = (b: Blocco): boolean =>
+  (b.tipo !== "video" && b.tipo !== "audio") || !URL_FILE.test(b.url) || (b.tipo === "video" && !!b.sottotitoli) || !!b.trascrizione?.trim();
+
 const TITOLI_RIQUADRO = { info: "Da sapere", attenzione: "Attenzione", esempio: "Esempio" } as const;
 
 /**
@@ -131,6 +150,10 @@ export function bloccoInHtml(b: Blocco, opzioni: { risolvi?: (url: string) => st
   const indirizzo = (url: string) => neutralizza((opzioni.risolvi ?? ((u: string) => u))(url));
   const collegamento = (url: string, etichetta: string) =>
     `<a class="b-file" href="${indirizzo(url)}" target="_blank" rel="noopener noreferrer">${neutralizza(etichetta)}</a>`;
+  const multimediale = (tag: "video" | "audio", titolo: string, traccia = "") =>
+    `<figure><${tag} controls preload="metadata" aria-label="${neutralizza(titolo || (tag === "video" ? "Video" : "Audio"))}" src="${indirizzo("url" in b ? b.url : "")}">${traccia}</${tag}>${titolo ? `<figcaption>${neutralizza(titolo)}</figcaption>` : ""}</figure>`;
+  const conTrascrizione = (html: string, trascrizione?: string) =>
+    trascrizione?.trim() ? `${html}<details class="b-espandibile"><summary>Trascrizione</summary>${testoInHtml(trascrizione)}</details>` : html;
   switch (b.tipo) {
     case "titolo":
       return `<h2>${neutralizza(b.testo)}</h2>`;
@@ -145,14 +168,17 @@ export function bloccoInHtml(b: Blocco, opzioni: { risolvi?: (url: string) => st
       if (!b.url) return "";
       const incorporato = videoIncorporabile(b.url);
       if (incorporato && opzioni.incorpora !== false) {
-        return `<div class="b-video"><iframe src="${neutralizza(incorporato)}" title="${neutralizza(b.titolo || "Video")}" allow="fullscreen; picture-in-picture" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
+        return conTrascrizione(`<div class="b-video"><iframe src="${neutralizza(incorporato)}" title="${neutralizza(b.titolo || "Video")}" allow="fullscreen; picture-in-picture" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`, b.trascrizione);
       }
-      if (!b.url.startsWith("/file/")) return collegamento(b.url, b.titolo || "Guarda il video");
-      return `<figure><video controls preload="metadata" src="${indirizzo(b.url)}"></video>${b.titolo ? `<figcaption>${neutralizza(b.titolo)}</figcaption>` : ""}</figure>`;
+      if (!b.url.startsWith("/file/")) return conTrascrizione(collegamento(b.url, b.titolo || "Guarda il video"), b.trascrizione);
+      return conTrascrizione(
+        multimediale("video", b.titolo, b.sottotitoli ? `<track kind="captions" srclang="it" label="Italiano" src="${indirizzo(b.sottotitoli)}" default>` : ""),
+        b.trascrizione,
+      );
     }
     case "audio":
       if (!b.url) return "";
-      return `<figure><audio controls preload="metadata" src="${indirizzo(b.url)}"></audio>${b.titolo ? `<figcaption>${neutralizza(b.titolo)}</figcaption>` : ""}</figure>`;
+      return conTrascrizione(multimediale("audio", b.titolo), b.trascrizione);
     case "file":
       return b.url ? collegamento(b.url, b.titolo || "Scarica il file") : "";
     case "riquadro":
@@ -166,5 +192,6 @@ export function bloccoInHtml(b: Blocco, opzioni: { risolvi?: (url: string) => st
 
 /** Identificativi dei file caricati usati nei blocchi. */
 export function fileUsati(blocchi: readonly Blocco[]): string[] {
-  return [...new Set(blocchi.flatMap((b) => ("url" in b && URL_FILE.test(b.url) ? [b.url.slice("/file/".length)] : [])))];
+  const indirizzi = blocchi.flatMap((b) => ("url" in b ? [b.url, (b.tipo === "video" && b.sottotitoli) || ""] : []));
+  return [...new Set(indirizzi.filter((url) => URL_FILE.test(url)).map((url) => url.slice("/file/".length)))];
 }

@@ -15,6 +15,10 @@ ogni riavvio tornano quelli iniziali.
 
 ## Installarla con un database vero
 
+Per metterla su un server, con HTTPS, backup e copia fuori sede, segui
+[INSTALLAZIONE.md](INSTALLAZIONE.md): fa da sola quasi tutto ciò che segue. I passi qui
+sotto servono a provarla sul proprio computer o a installarla senza Docker.
+
 1. Prepara un PostgreSQL e imposta le variabili (i nomi sono in `.env.example`):
 
    | Variabile | Serve a |
@@ -56,7 +60,9 @@ ogni riavvio tornano quelli iniziali.
    ```
 
 5. Entra e compila **Impostazioni**: dati dell'ente, informativa privacy e
-   condizioni d'uso. I testi presenti sono solo esempi.
+   condizioni d'uso. I testi presenti sono solo esempi: una bozza di informativa da
+   completare, con registro dei trattamenti e nomine, è in
+   [privacy/LEGGIMI.md](privacy/LEGGIMI.md).
 
 Se Aula era già installata, dopo un aggiornamento ripeti il passo 2: aggiunge le
 tabelle nuove e lascia i dati come sono.
@@ -65,6 +71,9 @@ Prima di usarla con allievi veri completa la fase 7 del piano: HTTPS, backup,
 email, informativa, regole regionali.
 
 ### Email
+
+Come scegliere il servizio, autorizzare il dominio (SPF, DKIM) e provarlo con una casella
+vera è in [INSTALLAZIONE.md](INSTALLAZIONE.md#email).
 
 Imposta `AULA_POSTA_MITTENTE` e `AULA_URL` per l'app e per il worker, e `AULA_SMTP_URL`
 solo per il worker (`smtps://utente:password@server:465`). Aula spedisce i link di
@@ -81,7 +90,9 @@ dimostrativi, come `example.test`, Aula non spedisce.
 ### Indirizzo separato per gli SCORM
 
 Un pacchetto SCORM contiene codice scritto da altri. Per tenerlo lontano dai dati di
-Aula fai puntare un secondo nome alla stessa app e indicalo in `AULA_SCORM_URL`:
+Aula fai puntare un secondo nome alla stessa app e indicalo in `AULA_SCORM_URL`. Con
+Docker ci pensa l'installazione: basta il nome, come spiega
+[INSTALLAZIONE.md](INSTALLAZIONE.md#secondo-dominio-per-i-pacchetti-scorm). Senza Docker:
 
 - meglio un dominio diverso che un sottodominio, sempre in HTTPS;
 - il proxy davanti ad Aula deve passare l'intestazione `Host` originale;
@@ -92,19 +103,22 @@ L'indirizzo di una lezione aperta vale fino a 8 ore anche senza accesso: chi lo 
 può vedere quel contenuto e registrare progressi a nome dell'allievo. Smette di valere
 se l'allievo cambia password, viene sospeso o il corso si chiude.
 
-Senza la variabile i pacchetti girano sull'indirizzo di Aula: carica solo quelli di
-cui ti fidi. I pacchetti condividono tra loro la memoria del browser su quell'indirizzo.
+Senza la variabile i pacchetti girano sull'indirizzo di Aula, dove il loro codice può
+leggere le pagine dell'allievo. Per questo in esercizio si possono usare solo quelli creati
+da Aula: per caricarne di altri serve l'indirizzo separato. I pacchetti condividono tra
+loro la memoria del browser su quell'indirizzo.
 
 ### Backup e ripristino
 
 Ogni notte alle 3:30 il worker salva i dati in un file `aula-<data>.json.gz` e copia
 accanto i file caricati e i pacchetti SCORM. I backup contengono dati personali, restano
-sulla stessa macchina e Aula non li elimina: organizza una copia fuori sede e decidi
-per quanto tenerli.
+sulla stessa macchina e Aula non li elimina: decidi per quanto tenerli. Un'ora dopo il
+worker ne manda una copia cifrata fuori sede, se la configuri come spiega
+[INSTALLAZIONE.md](INSTALLAZIONE.md#backup-e-copia-fuori-sede).
 
 In **Impostazioni** si legge l'esito dell'ultimo: "incompleto" vuol dire che i dati sono
 salvi ma manca qualche file caricato. Un avviso compare se da più di un giorno non ce n'è
-uno completo.
+uno completo o se la copia fuori sede manca. Lì c'è anche l'ultima prova di ripristino.
 
 Per ripristinare serve un database nuovo, con `DATABASE_URL` che punta a quello:
 
@@ -117,7 +131,11 @@ npm run ripristina -w @aula/worker -- .aula/backup/aula-<data>.json.gz
 ```
 
 Poi ricopia le cartelle `file` e `scorm` del backup dove indicano `CARTELLA_FILE` e
-`CARTELLA_SCORM`. Prova il ripristino prima di averne bisogno.
+`CARTELLA_SCORM`. Per provare il ripristino senza toccare i dati in uso:
+
+```bash
+npm run prova-ripristino -w @aula/worker
+```
 
 ## Amministratore
 
@@ -155,10 +173,11 @@ Gli attestati già emessi non cambiano mai, nemmeno se modifichi o elimini il la
 
 1. In **Impostazioni → Catalogo e vendite** scegli se chiunque può crearsi un
    account, poi inserisci IBAN, giorni per pagare e condizioni di vendita.
-   All'inizio la registrazione è spenta.
+   All'inizio la registrazione è spenta. Se sotto **Prima di vendere** manca
+   qualcosa, fuori dalla demo i corsi a pagamento non si possono ordinare.
 2. Pubblica il corso. Nell'edizione apri **Impostazioni → Iscrizioni online**, scegli
-   "Anche gli allievi, dal catalogo" e indica prezzo, posti e periodo. Prezzo 0 =
-   gratuito.
+   "Anche gli allievi, dal catalogo" e indica prezzo, IVA, posti e periodo. Prezzo 0 =
+   gratuito. L'IVA te la dice il commercialista, corso per corso.
 3. Il corso compare su `/catalogo`, visibile anche senza accesso. Se è gratuito
    l'allievo entra subito. Se è a pagamento fa un ordine, che gli tiene il posto
    fino alla scadenza.
@@ -167,7 +186,20 @@ Gli attestati già emessi non cambiano mai, nemmeno se modifichi o elimini il la
 
 Il rimborso in Aula è solo una registrazione: i soldi li restituisci tu, dalla banca
 o da Stripe. L'iscrizione viene tolta, tranne quando l'allievo ha già frequentato.
-L'ordine non è una fattura: i dati per farla sono nell'ordine e nel CSV.
+
+**Fatture e recessi**
+
+- L'ordine non è una fattura. Falla con il tuo programma entro 12 giorni dal pagamento,
+  poi scrivi numero e data nell'ordine. In **Ordini**, il filtro "Fatture da registrare"
+  mostra quelle che mancano.
+- Chi compra come persona può recedere entro 14 giorni, dalla pagina dell'ordine. Il corso
+  si chiude subito e in **Oggi** compare "Recesso da rimborsare": hai 14 giorni per
+  restituire la somma e registrarla.
+- Se il recesso arriva per email o lettera, apri l'ordine e usa "Registra un recesso
+  arrivato per email o lettera".
+
+Prima di vendere davvero leggi [VENDITE.md](VENDITE.md): cosa far controllare al legale e
+al commercialista.
 
 **Incassare con carta (Stripe)**
 
@@ -218,6 +250,11 @@ salva subito e Aula lo rimpicciolisce da sola. Il titolo del corso è già scrit
 quindi evita immagini con testo. Senza immagine si vede il colore del corso. La
 copertina è pubblica come il catalogo: usa immagini di cui hai i diritti.
 
+**Rendere accessibili le lezioni.** Descrivi le immagini nel blocco Immagine. Nel blocco
+Video aggiungi i sottotitoli (`.vtt` o `.srt`) o la trascrizione, nel blocco Audio la
+trascrizione: il riepilogo del corso segnala quelli che mancano. Le altre regole sono in
+[ACCESSIBILITA.md](ACCESSIBILITA.md#per-chi-prepara-i-corsi).
+
 **Scegliere o personalizzare l'attestato.** Corso → Attestato. Scegli uno dei layout di
 default, oppure creane uno solo per questo corso, anche partendo da una copia, e poi
 premi "Usa questo". Vale per gli attestati emessi da quel momento.
@@ -256,9 +293,17 @@ per la verifica finale usa un esercizio di Aula.
 | --- | --- |
 | Ore di teoria | permette di controllare la quota di formazione a distanza; vuoto = nessun controllo |
 | Verifica finale solo con la frequenza minima | chi è sotto la soglia non può iniziarla |
-| Chiedi la presa visione della scheda del corso | l'allievo conferma di aver letto obiettivi e programma |
+| Chiedi la presa visione della scheda del corso | l'allievo conferma di aver letto e di accettare la scheda |
+| Corso sulla sicurezza sul lavoro | chiede almeno il 90% di frequenza e accende la verifica con la frequenza minima; se c'è una parte e-learning, anche la presa visione, e le lezioni online si aprono dopo la conferma |
 
-Gli ultimi due servono per i corsi sulla sicurezza.
+Per i corsi sulla sicurezza compila anche **Scheda progettuale**, con i nomi di
+responsabile, tutor, sviluppatore e autori: finiscono nella scheda del corso e nel verbale.
+Cosa chiede l'Accordo e cosa resta da fare a mano è in
+[CORSI-SICUREZZA.md](CORSI-SICUREZZA.md).
+
+Quando un'edizione è partita, regione, ore, test previsti, modalità, frequenza minima e questi campi li cambia
+solo l'amministratore, perché valgono per tutte le classi. Nel Registro attività resta il
+valore di prima e quello di dopo.
 
 **Durante il corso**
 
@@ -273,10 +318,13 @@ Gli ultimi due servono per i corsi sulla sicurezza.
 | Mandare un promemoria a chi è fermo | Oggi → Allievi da sentire, oppure la pagina dell'allievo |
 | Stampare il registro o scaricarlo in PDF | Edizione → Registro |
 | Scaricare il verbale | Edizione → Attestati |
+| Stampare la scheda del corso per il fascicolo | Edizione → Attestati → Scheda del corso |
 
 Le presenze registrate non si possono modificare: controlla gli orari prima di
 inviare. I promemoria sono al massimo uno ogni tre giorni per allievo. Il verbale è una
-traccia: controllalo, completalo e firmalo.
+traccia: controllalo, completalo e firmalo. Se la verifica è un colloquio o una prova
+pratica, esiti e argomenti si scrivono a mano: guarda il verbale firmato prima di emettere
+gli attestati, perché Aula quell'esito non lo conosce.
 
 ## Allievo
 
@@ -288,8 +336,8 @@ salvano da sole. Dal **Catalogo** si iscrive in autonomia ad altri corsi; in **I
 ordini** trova le istruzioni per pagare e lo stato dei pagamenti. Chiunque può controllare un attestato su `/verifica`.
 
 In alcuni corsi compare "Sei ancora qui?": finché non conferma, il tempo di studio è
-fermo. La **Scheda del corso** riporta obiettivi e programma, e a volte chiede di
-confermare la lettura. Se dimentica la password la sceglie di nuovo da "Primo accesso o
+fermo. La **Scheda del corso** riporta obiettivi e programma, e a volte va
+confermata; nei corsi sulla sicurezza le lezioni online si aprono solo dopo. Se dimentica la password la sceglie di nuovo da "Primo accesso o
 password dimenticata?"; nel **Profilo** decide se ricevere le notifiche per email.
 
 ## Ispettore

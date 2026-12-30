@@ -21,7 +21,7 @@ export async function GET(
   const [pacchetto] = await db.query<{ cartella: string }>(
     `SELECT p.cartella FROM pacchetti_scorm p
       WHERE p.id = $1 AND EXISTS (SELECT 1 FROM edizioni e JOIN iscrizioni i ON i.edizione_id = e.id
-                                   WHERE e.corso_id = p.corso_id AND i.allievo_id = $2)`,
+                                   WHERE e.corso_id = p.corso_id AND i.allievo_id = $2 AND i.chiusa_il IS NULL)`,
     [pacchettoId, sessione.id],
   );
   return pacchetto ? servi(pacchetto.cartella, percorso, "aula") : nonTrovato();

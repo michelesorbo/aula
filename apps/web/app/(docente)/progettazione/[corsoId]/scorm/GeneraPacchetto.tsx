@@ -11,6 +11,7 @@ export default function GeneraPacchetto({ corsoId, titolo, lezioni }: { corsoId:
 
   async function genera(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
+    if (stato.inCorso) return;
     const pulsante = (evento.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
     const dati = new FormData(evento.currentTarget);
     const destinazione = pulsante?.value === "scarica" ? "scarica" : "corso";
@@ -83,10 +84,10 @@ export default function GeneraPacchetto({ corsoId, titolo, lezioni }: { corsoId:
         </label>
       </div>
       <div className="azioni">
-        <button type="submit" value="corso" disabled={stato.inCorso}>
+        <button type="submit" value="corso" aria-disabled={stato.inCorso ?? false}>
           Aggiungi a questo corso
         </button>
-        <button type="submit" value="scarica" className="secondario" disabled={stato.inCorso}>
+        <button type="submit" value="scarica" className="secondario" aria-disabled={stato.inCorso ?? false}>
           Scarica lo zip
         </button>
       </div>
